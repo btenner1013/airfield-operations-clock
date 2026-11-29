@@ -28,7 +28,7 @@ const DIRECTIONS=new Set<LightningDirection>(["N","NE","E","SE","S","SW","W","NW
 const FREQUENCY:Record<string,LightningFrequency>={OCNL:"occasional",FRQ:"frequent",CONS:"continuous"};
 const FREQUENCY_CODE:Record<Exclude<LightningFrequency,null>,string>={occasional:"OCNL",frequent:"FRQ",continuous:"CONS"};
 
-// Keep the clock's visible lightning wording identical to the compact KMEM Ops Board value.
+// Keep the clock label compact, but name distant lightning explicitly.
 export function compactLightningDisplay(value:string|null|undefined):string {
   let text=String(value||"").trim();
   text=text.replace(/TS\s+OVER\s+FIELD/ig,"TS OVR FIELD");
@@ -45,16 +45,17 @@ export function compactLightningDisplay(value:string|null|undefined):string {
     return `DSNT ${compactDirection}`;
   });
   text=text.replace(/\s+\d+(?:-\d+)?\s*NM(?:\s*CB)?\b/ig,"");
-  text=text.replace(/\bDSNT\s+(?:LIGHTNING|LTG)\s+/ig,"DSNT ");
+  text=text.replace(/\bDSNT\s+(?:LIGHTNING|LTNG|LTG)\b/ig,"DSNT");
   text=text.replace(/\s+/g," ").trim().toUpperCase();
   const distant=text.match(/\bDSNT(?:\s+([NSEW]{1,2}(?:\s*(?:-|\/|–|AND)\s*[NSEW]{1,2})*))?\b/i);
   if(distant) {
     const direction=String(distant[1]||"")
       .replace(/\bAND\b/ig,"/")
       .replace(/\s*\/\s*/g,"/")
-      .replace(/\s*[–-]\s*/g,"-")
+      .replace(/\s*–\s*/g,"/")
+      .replace(/\s*-\s*/g,"-")
       .trim();
-    return `⚡ DSNT${direction?` ${direction}`:""}`;
+    return `LTNG DSNT${direction?` ${direction}`:""}`;
   }
   if(/\bVCTS\b/i.test(text)) return "⚡ VCTS";
   return text;

@@ -43,11 +43,16 @@ test("lightning text presentation matches Ops Board tone and motion rules",()=>{
   assert.deepEqual({tone:distant.tone,flash:distant.flash,pulse:distant.pulse},{tone:"yellow",flash:false,pulse:true});
 });
 
-test("visible lightning wording matches the compact Ops Board display",()=>{
-  assert.equal(compactLightningDisplay("⚡ DSNT S 10-30 NM"),"⚡ DSNT S");
-  assert.equal(compactLightningDisplay("⚡ DSNT NE AND NW 10-30 NM"),"⚡ DSNT NE/NW");
-  assert.equal(compactLightningDisplay("OCNL LTGIC DSNT NE–NW"),"⚡ DSNT NE-NW");
-  assert.equal(compactLightningDisplay("LTG DSNT S"),"⚡ DSNT S");
+test("clock labels distant lightning explicitly without changing nearby wording",()=>{
+  assert.equal(compactLightningDisplay("⚡ DSNT S 10-30 NM"),"LTNG DSNT S");
+  assert.equal(compactLightningDisplay("⚡ DSNT NE AND NW 10-30 NM"),"LTNG DSNT NE/NW");
+  assert.equal(compactLightningDisplay("OCNL LTGIC DSNT NE–NW"),"LTNG DSNT NE/NW");
+  assert.equal(compactLightningDisplay("LTG DSNT S"),"LTNG DSNT S");
+  assert.equal(compactLightningDisplay("⚡ DSNT E/S/NW"),"LTNG DSNT E/S/NW");
+  assert.equal(compactLightningDisplay("LTG DSNT"),"LTNG DSNT");
+  assert.equal(compactLightningDisplay("DSNT LTNG E / W"),"LTNG DSNT E/W");
+  assert.equal(compactLightningDisplay("⚡ DSNT NW-NE"),"LTNG DSNT NW-NE");
+  assert.equal(compactLightningDisplay("LTNG DSNT E/S"),"LTNG DSNT E/S");
   assert.equal(compactLightningDisplay("⚡ VCTS 5-10 NM"),"⚡ VCTS");
   assert.equal(compactLightningDisplay("⛈️ TS OVER FIELD"),"⛈️ TS OVR FIELD");
   assert.equal(compactLightningDisplay("⛈️ TSRA ACTIVE NOW"),"⛈️ TSRA ACTIVE");
