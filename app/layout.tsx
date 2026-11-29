@@ -13,6 +13,7 @@ import "./clock.css";
 import "./lightning.css";
 import "./cinematic-weather.css";
 import "./wind-compass.css";
+import "./wind-shear-pulse.css";
 import "./solar-lunar.css";
 import "./information-bar.css";
 import "./operational-warnings.css";
