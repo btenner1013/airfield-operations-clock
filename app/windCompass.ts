@@ -70,7 +70,8 @@ export function buildWindCompassModel(wind: CurrentWindRecord | null, nowMs: num
   const speed = String(Math.round(wind.speedKt)).padStart(2, "0");
   const gust = wind.gustKt === null ? null : String(Math.round(wind.gustKt)).padStart(2, "0");
   // Display cues only, not operational limits. Classify fresh observations independently.
-  const gustColor: WindColorCue = wind.gustKt === null ? "neutral" : wind.gustKt >= 30 ? "red" : wind.gustKt >= 20 ? "yellow" : "green";
+  // Match the KMEM Ops Board gust bands without changing the sustained-wind arrow.
+  const gustColor: WindColorCue = wind.gustKt === null ? "neutral" : wind.gustKt >= 40 ? "red" : wind.gustKt >= 25 ? "yellow" : "green";
   const gustDescription = gust === null ? "" : `, gusting ${gust} knots`;
   if (wind.directionType === "calm" && wind.speedKt === 0) return {
     ...empty, state: "calm", degrees: "CALM", speed: "00", observation,

@@ -169,7 +169,7 @@ test("the gust badge is absent for no-gust, calm, stale, model-only and missing 
 test("fresh sustained arrow and gust readout use independent visual thresholds across sources", () => {
   for (const source of ["ATIS", "METAR"]) {
     for (const [speed, arrowColor] of [[19, "green"], [20, "yellow"], [29, "yellow"], [30, "yellow"]]) {
-      for (const [gust, gustColor] of [[19, "green"], [20, "yellow"], [29, "yellow"], [30, "red"]]) {
+      for (const [gust, gustColor] of [[24, "green"], [25, "yellow"], [37, "yellow"], [39, "yellow"], [40, "red"]]) {
         const report = wind(`210${speed}G${gust}KT`, source);
         const model = compass.buildWindCompassModel(report, now);
         assert.equal(model.arrowColor, arrowColor);
@@ -203,7 +203,7 @@ test("missing gust, stale and unavailable data remain neutral; calm and VRB neve
     assert.doesNotMatch(markup, /wind-flow-head|class="wind-gust /);
   }
   assert.equal(display("21020KT").gustColor, "neutral");
-  for (const [gust, color] of [[19, "green"], [20, "yellow"], [29, "yellow"], [30, "red"]]) {
+  for (const [gust, color] of [[24, "green"], [25, "yellow"], [37, "yellow"], [39, "yellow"], [40, "red"]]) {
     const report = wind(`VRB05G${gust}KT`);
     const model = compass.buildWindCompassModel(report, now);
     assert.equal(model.arrowColor, "neutral");
