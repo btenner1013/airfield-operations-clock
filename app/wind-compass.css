@@ -69,6 +69,8 @@
 }
 .wind-shear-strip strong { font-weight:inherit; white-space:nowrap; }
 .wind-shear-strip small { font-size:.72em; color:#f7c66d; white-space:nowrap; }
+.wind-shear-strip[data-microburst="true"]:not([data-stale="true"]) { color:#ffe0df; background:#571919; border-color:#ff8884; }
+.wind-shear-strip[data-microburst="true"] small { color:inherit; }
 .wind-shear-strip[data-stale="true"] { color:#dbc6a1; background:#272320; border-color:#907c5d; }
 .wind-shear-strip[data-stale="true"] small { color:inherit; }
 @media (max-height:700px) and (min-width:721px) {

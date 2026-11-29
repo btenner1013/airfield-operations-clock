@@ -719,8 +719,8 @@ export default function Home() {
           <div className="panel-title"><span>WIND & FLIGHT CAT</span></div>
           <div className="wind-main-stacked">
             <WindInstrument wind={effectiveWind} nowMs={now.getTime()} reduced={reduced} />
-            {windShear&&<div className="wind-shear-strip" role="status" aria-atomic="true" data-stale={windShear.stale} title={windShear.stale ? `Last reported wind shear advisory · ATIS ${windShear.letter} stale` : `Wind shear advisories in effect · ATIS ${windShear.letter}`}>
-              <strong>WIND SHEAR ADV</strong><small>{windShear.stale?`ATIS ${windShear.letter} STALE`:`ATIS ${windShear.letter}`}</small>
+            {windShear&&<div className="wind-shear-strip" role="status" aria-atomic="true" data-stale={windShear.stale} data-microburst={windShear.microburst} title={`${windShear.stale?"Last reported ":""}${windShear.microburst?"Microburst":"Wind shear"} ${windShear.alertOnly?"alert":"advisory"} · ATIS ${windShear.letter}${windShear.stale?" stale":""}`}>
+              <strong>{windShear.microburst?"MICROBURST":"WIND SHEAR"} {windShear.alertOnly?"ALERT":"ADV"}</strong><small>{windShear.stale?`ATIS ${windShear.letter} STALE`:`ATIS ${windShear.letter}`}</small>
             </div>}
             <div className="wind-flight-meta-centered">
               <span className="flight-cat-pill" style={{ borderColor: flightCat.color, color: flightCat.color, background: `${flightCat.color}22` }}>{!currentReadings.usesOps && !currentPresentation.simulated && metarState === "STALE" ? "STALE" : flightCat.cat}</span>
