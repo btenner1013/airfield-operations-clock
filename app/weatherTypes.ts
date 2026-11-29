@@ -1,3 +1,4 @@
+import type { WindShearReport } from "./windShear";
 import type { WeatherAlertSourceContext } from "./weatherAlertPlacement";
 import type { ReportedTemperature } from "./reportedTemperature";
 import type { RunwayOperationsSnapshot } from "./runwayOperations";
@@ -32,6 +33,8 @@ export type WeatherRequestStatus = "IDLE" | "REFRESHING" | "ERROR";
 export type Weather = {
   currentOpsWeather?:CurrentOpsWeatherSnapshot|null;
   lastReportedTemperature?:ReportedTemperature|null;
+  windShearReport?:WindShearReport|null;
+  windShearCandidate?:WindShearReport|null;
   runwayOperations?:RunwayOperationsSnapshot|null;
   temperatureF:number;
   feelsLikeF:number;

@@ -60,3 +60,7 @@
   .wind-card .flight-cat-pill { padding: 3px 8px; font-size: 13px; }
   .wind-card .wind-vis-tag, .wind-card .wind-vis-tag strong { font-size: 13px; }
 }
+
+.wind-card .panel-title:has(.wind-shear-badge) { align-items:center; flex-wrap:wrap; row-gap:3px; }
+.wind-shear-badge { display:inline-flex; align-items:center; justify-content:center; min-width:0; padding:2px 5px; border:1px solid #cf9a48; border-radius:4px; color:#ffd487; background:#332619; font:700 10px/1.2 Consolas,monospace; letter-spacing:.045em; white-space:nowrap; }
+.wind-shear-badge[data-stale="true"] { color:#dbc6a1; background:#272320; border-color:#907c5d; }
