@@ -716,9 +716,12 @@ export default function Home() {
           </div>
         </article>
         <article className="wind-card panel">
-          <div className="panel-title"><span>WIND & FLIGHT CAT</span>{windShear&&<span className="wind-shear-badge" data-stale={windShear.stale} title={windShear.stale ? `Last reported wind shear advisory · ATIS ${windShear.letter} stale` : `Wind shear advisories in effect · ATIS ${windShear.letter}`}>{windShear.stale?"WS ADV · STALE":"WS ADV"}</span>}</div>
+          <div className="panel-title"><span>WIND & FLIGHT CAT</span></div>
           <div className="wind-main-stacked">
             <WindInstrument wind={effectiveWind} nowMs={now.getTime()} reduced={reduced} />
+            {windShear&&<div className="wind-shear-strip" role="status" aria-atomic="true" data-stale={windShear.stale} title={windShear.stale ? `Last reported wind shear advisory · ATIS ${windShear.letter} stale` : `Wind shear advisories in effect · ATIS ${windShear.letter}`}>
+              <strong>WIND SHEAR ADV</strong><small>{windShear.stale?`ATIS ${windShear.letter} STALE`:`ATIS ${windShear.letter}`}</small>
+            </div>}
             <div className="wind-flight-meta-centered">
               <span className="flight-cat-pill" style={{ borderColor: flightCat.color, color: flightCat.color, background: `${flightCat.color}22` }}>{!currentReadings.usesOps && !currentPresentation.simulated && metarState === "STALE" ? "STALE" : flightCat.cat}</span>
               <span className="wind-vis-tag">VIS <strong title={currentReadings.visibility?.title}>{currentReadings.usesOps ? currentReadings.visibility?.display??"— SM" : `${effVisibility ?? "—"} SM`}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} /></strong></span>

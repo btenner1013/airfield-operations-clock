@@ -61,6 +61,17 @@
   .wind-card .wind-vis-tag, .wind-card .wind-vis-tag strong { font-size: 13px; }
 }
 
-.wind-card .panel-title:has(.wind-shear-badge) { align-items:center; flex-wrap:wrap; row-gap:3px; }
-.wind-shear-badge { display:inline-flex; align-items:center; justify-content:center; min-width:0; padding:2px 5px; border:1px solid #cf9a48; border-radius:4px; color:#ffd487; background:#332619; font:700 10px/1.2 Consolas,monospace; letter-spacing:.045em; white-space:nowrap; }
-.wind-shear-badge[data-stale="true"] { color:#dbc6a1; background:#272320; border-color:#907c5d; }
+.wind-shear-strip {
+  display:flex; justify-content:center; align-items:baseline; flex-wrap:wrap; gap:2px .55em;
+  width:100%; flex:none; text-align:center; box-sizing:border-box;
+  color:#ffdf9a; background:#3b2a13; border:1px solid #e7a84d; border-radius:4px;
+  padding:4px 6px; font:800 clamp(11px,6.2cqw,17px)/1.12 Consolas,monospace; letter-spacing:.025em;
+}
+.wind-shear-strip strong { font-weight:inherit; white-space:nowrap; }
+.wind-shear-strip small { font-size:.72em; color:#f7c66d; white-space:nowrap; }
+.wind-shear-strip[data-stale="true"] { color:#dbc6a1; background:#272320; border-color:#907c5d; }
+.wind-shear-strip[data-stale="true"] small { color:inherit; }
+@media (max-height:700px) and (min-width:721px) {
+  .wind-shear-strip { padding:2px 3px; font-size:clamp(10px,5.1cqw,14px); }
+  .info:has(.wind-shear-strip) { max-height:none; }
+}
