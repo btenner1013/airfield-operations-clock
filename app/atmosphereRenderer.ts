@@ -278,7 +278,8 @@ export function createAtmosphereRenderer(): {
         const ly = (bolt.y + Math.cos(lobe * 2.1) * 0.046) * ch;
         const radius = cw * bolt.radius * (lobe === 0 ? 1 : 0.55);
         const glow = buffer.createRadialGradient(lx, ly, 0, lx, ly, radius);
-        const strength = lightEnergy * (lobe === 0 ? 1 : 0.7);
+        const glowGain = spec.lightningLevel === "distant" ? 1 : 1.34;
+        const strength = Math.min(1, lightEnergy * glowGain * (lobe === 0 ? 1 : 0.7));
         glow.addColorStop(0, `rgba(245,250,255,${strength})`);
         glow.addColorStop(0.25, `rgba(205,226,255,${strength * 0.93})`);
         glow.addColorStop(0.68, `rgba(122,166,236,${strength * 0.4})`);
@@ -370,22 +371,22 @@ export function createAtmosphereRenderer(): {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     if (!low) {
-      ctx.globalAlpha = strength * 0.2;
+      ctx.globalAlpha = strength * 0.29;
       ctx.strokeStyle = "#81aafa";
-      ctx.lineWidth = 15 * scale;
+      ctx.lineWidth = 22.5 * scale;
       trace(bolt.trunk);
     }
-    ctx.globalAlpha = strength * 0.62;
+    ctx.globalAlpha = strength * 0.72;
     ctx.strokeStyle = "#b1ceff";
-    ctx.lineWidth = 6 * scale;
+    ctx.lineWidth = 9 * scale;
     trace(bolt.trunk);
     ctx.globalAlpha = strength;
     ctx.strokeStyle = "#eef4ff";
-    ctx.lineWidth = 2.05 * scale;
+    ctx.lineWidth = 3.075 * scale;
     trace(bolt.trunk);
     for (let i = 0; i < Math.min(bolt.branches.length, low ? 2 : 4); i++) {
-      ctx.globalAlpha = strength * (0.58 - i * 0.075);
-      ctx.lineWidth = (1.3 - i * 0.13) * scale;
+      ctx.globalAlpha = strength * (0.72 - i * 0.075);
+      ctx.lineWidth = (1.3 - i * 0.13) * 1.5 * scale;
       trace(bolt.branches[i]);
     }
   }
@@ -442,7 +443,10 @@ export function createAtmosphereRenderer(): {
         bolt = makeBolt(random, spec.lightningLevel);
       }
       const lightTarget = canFlash && lightning.pulse > 0 ? (lightning.pulse === 1 ? 1 : 0.62) * (bolt?.energy ?? 1) : 0;
-      lightEnergy = canFlash ? (lightTarget > lightEnergy ? lightTarget : lightEnergy * Math.exp(-step / 0.065)) : 0;
+      // Keep distant flashes at the original, restrained strength and decay.
+      const distant = spec.lightningLevel === "distant";
+      const decaySeconds = distant ? 0.065 : 0.115;
+      lightEnergy = canFlash ? (lightTarget > lightEnergy ? lightTarget : lightEnergy * Math.exp(-step / decaySeconds)) : 0;
       ctx.save();
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
@@ -459,15 +463,16 @@ export function createAtmosphereRenderer(): {
       if (canFlash && lightEnergy > 0.003 && bolt) {
         // Limited light scattering around the strike bridges gaps between cloud
         // alpha without a whole-screen exposure change. The runway stays untouched.
-        const distant = spec.lightningLevel === "distant";
         const x = bolt.x * w, y = (distant ? bolt.y : Math.min(bolt.y, 0.27)) * h;
         const radius = distant ? Math.min(w * .1, h * .16) : Math.min(w * 0.23, h * 0.31);
-        const halo = ctx.createRadialGradient(x, y, 0, x, y, radius);
-        halo.addColorStop(0, `rgba(216,234,255,${lightEnergy * 0.33})`);
-        halo.addColorStop(0.36, `rgba(142,180,241,${lightEnergy * 0.16})`);
+        const glowScale = distant ? 1 : 1.28;
+        const span = radius * glowScale;
+        const halo = ctx.createRadialGradient(x, y, 0, x, y, span);
+        halo.addColorStop(0, `rgba(216,234,255,${lightEnergy * (distant ? 0.33 : 0.47)})`);
+        halo.addColorStop(0.36, `rgba(142,180,241,${lightEnergy * (distant ? 0.16 : 0.23)})`);
         halo.addColorStop(1, "rgba(97,142,212,0)");
         ctx.fillStyle = halo;
-        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+        ctx.fillRect(x - span, y - span, span * 2, span * 2);
       }
       drawClouds(ctx, w, h, spec);
       if (canFlash && spec.lightningLevel !== "distant" && lightning.bolt && lightning.pulse > 0) drawBolt(ctx, w, h, lightEnergy, spec.quality === "low");
