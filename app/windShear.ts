@@ -21,7 +21,7 @@ export function readWindShearAtis(data:WindShearAtisInput|null|undefined):WindSh
   const current=data?.atisSourceIsCurrent===true&&(status==="OK"||status==="USED_LAST_GOOD");
   // Short codes count only as part of an explicit advisory or runway alert.
   const windCode=String.raw`(?:WIND[- ]?SHEAR|LLWS|L\s*/\s*L\s*WS|WSA|W\s*/\s*S|WS)`;
-  const microCode=String.raw`(?:MICRO[- ]?(?:BURSTS?|BRSTS?|BSTS?|B)|MBA|M\s*/\s*B|MB)`;
+  const microCode=String.raw`(?:MICRO[- ]?(?:BURSTS?|BRSTS?|BSTS?|B)|MBST|MBA|M\s*/\s*B|MB)`;
   const hazard=windCode+"|"+microCode;
   const prefix=String.raw`(?:^|[.;!]|\n)\s*(?:LOW[- ]LEVEL\s+)?`;
   const advisory=new RegExp(prefix+"("+hazard+")"+String.raw`(?:\s*(?:/|&|\bAND\b)\s*(`+hazard+String.raw`))?\s+(?:ADVISOR(?:Y|IES)|ADVYS?|ADZYS?|ADVS?)(?:\s+(?:IS|ARE))?\s+(?:IN\s+)?(?:EFFECT|EFCT|EFF)\b`,"g");
