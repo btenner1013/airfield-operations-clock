@@ -104,7 +104,7 @@ export type PaneProfile="drizzle"|"rain"|"freezing"|"vicinity";
 export type PaneSpec={count:number;freezing:boolean;roll:number;trails:boolean;profile:PaneProfile};
 export type ParticleClassSpec={
   type:PrecipType;shape:FxShape;count:number;speed:number;len:number;size:number;thick:number;vx:number;sway:number;
-  sizeMin:number;sizeMax:number;bounce:boolean;alpha:number;color:string;near:boolean;burst:boolean;band:ParticleBand;
+  sizeMin:number;sizeMax:number;bounce:boolean;alpha:number;outlineAlpha:number;color:string;near:boolean;burst:boolean;band:ParticleBand;
 };
 export type FxSpec=ParticleClassSpec&{
   secondary:ParticleClassSpec|null;totalCount:number;veil:number;pane:PaneSpec|null;reduced:boolean;
@@ -143,7 +143,7 @@ function particleClass(type:PrecipType,intensity:Intensity,drift:number,perf:"fu
   if(perf==="low"){near=false;sizeMax=Math.min(sizeMax,Math.max(sizeMin,4.6));}
   if(reduced){count=Math.round(count*.42);speed*=.16;vx*=.18;sway*=.22;near=false;burst=false;sizeMax=Math.min(sizeMax,3.6);}
   const color=isFreezing(type)?"rgba(188,214,232,1)":shape==="flake"?"rgba(238,247,252,1)":type==="hail"||type==="small-hail"?"rgba(218,237,246,1)":"rgba(202,225,239,1)";
-  return {type,shape,count,speed,len,size,sizeMin,sizeMax,thick,vx,sway,bounce,alpha,color,near,burst,band};
+  return {type,shape,count,speed,len,size,sizeMin,sizeMax,thick,vx,sway,bounce,alpha,outlineAlpha:0,color,near,burst,band};
 }
 
 function visibilityRestriction(visibilitySm:number|null):number {

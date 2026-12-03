@@ -110,6 +110,18 @@ test("live canvas receives more visible on-field rain, not heavier or faster wea
   assert.deepEqual([reduced.count,reduced.burst,reduced.reduced],[47,false,true]);
 });
 
+test("daytime on-field rain gains a dark edge without changing the background or adding particles", () => {
+  for (const code of ["-RA", "SHRA", "+TSRA"]) {
+    const day = effects([code]), night = effects([code],{night:true});
+    assert.equal(day.spec.outlineAlpha,.66);
+    assert.equal(night.spec.outlineAlpha,0);
+    assert.equal(day.spec.count,night.spec.count);
+    assert.equal(day.spec.veil,night.spec.veil);
+  }
+  for (const code of ["VCSH","FZRA","DZ","SN","GR"]) assert.equal(effects([code]).spec.outlineAlpha,0);
+  assert.equal(effects(["-RA"],{reduced:true}).spec.outlineAlpha,.66);
+});
+
 test("explicit visual overrides do not change normalized observation input", () => {
   const observation = deepFreeze(input({ phenomena: ["-RA"], intensity: "heavy", paneDrops: false }));
   const before = JSON.stringify(observation);

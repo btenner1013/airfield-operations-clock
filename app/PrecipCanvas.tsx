@@ -98,7 +98,7 @@ export default function PrecipCanvas({spec,atmosphere,backgroundSrc,paused,night
       else {
         if(!renderSpec&&next)renderSpec=structuredClone(next);
         if(renderSpec&&next){
-          const blend=(a:ParticleClassSpec,b:ParticleClassSpec)=>{for(const key of ["count","speed","len","size","thick","vx","sway","alpha"] as const)a[key]+=(b[key]-a[key])*rate;};
+          const blend=(a:ParticleClassSpec,b:ParticleClassSpec)=>{for(const key of ["count","speed","len","size","thick","vx","sway","alpha","outlineAlpha"] as const)a[key]+=(b[key]-a[key])*rate;};
           blend(renderSpec,next);if(renderSpec.secondary&&next.secondary)blend(renderSpec.secondary,next.secondary);
           renderSpec.pane=next.pane;renderSpec.burst=next.burst;renderSpec.reduced=next.reduced;
         }
@@ -158,9 +158,17 @@ export default function PrecipCanvas({spec,atmosphere,backgroundSrc,paused,night
         const particleAlpha=cls.alpha*(.35+p.depth*.65)*precipOpacity*showerAlpha*(atmosphereRef.current.reduced?1:Math.min(1,p.age/1.3));ctx.globalAlpha=particleAlpha;
         if(cls.shape==="streak"){
           const dx=p.v?p.vx*(p.len/p.v):0,lineWidth=cls.thick*(.82+p.depth*.35);
+          ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-dx,p.y-p.len);
+          if(cls.outlineAlpha>.01){
+            ctx.strokeStyle="#203b4c";
+            ctx.lineWidth=lineWidth+1.65;
+            ctx.globalAlpha=particleAlpha*cls.outlineAlpha;
+            ctx.stroke();
+          }
           ctx.strokeStyle=cls.color;
           ctx.lineWidth=Math.max(.4,lineWidth);
-          ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-dx,p.y-p.len);ctx.stroke();
+          ctx.globalAlpha=particleAlpha;
+          ctx.stroke();
         }else if(cls.shape==="flake")drawFlake(p,cls.color);
         else if(cls.shape==="grain")drawGrain(p,cls.color);
         else if(cls.shape==="crystal")drawCrystal(p,cls.color);
