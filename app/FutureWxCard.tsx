@@ -22,7 +22,7 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
             {r.windLabel&&r.detail&&" · "}{r.detail.split(" · ").map((part,index)=>{
               const metric=r.metrics?.find(m=>m.text===part);
               return <span key={index}>{index>0&&" · "}{metric?<span className="future-wx-metric" data-metric={metric.kind}
-                data-category={metric.category} title={metric.category}>{part}</span>:part}</span>;
+                data-category={metric.category} title={metric.category==="UNAVAILABLE"?undefined:metric.category}>{part}</span>:part}</span>;
             })}
           </span>}
         </div>

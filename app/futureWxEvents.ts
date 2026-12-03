@@ -5,8 +5,8 @@ import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } 
 
 export type FutureWxTone = "blue"|"amber"|"red"|"magenta"|"green"|"neutral";
 type RestrictiveCategory = "MVFR"|"IFR"|"LIFR";
-type RestrictiveMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory };
-export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; priority:number; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; metrics?:RestrictiveMetric[] };
+type ForecastMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory|"VFR"|"UNAVAILABLE" };
+export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; priority:number; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; metrics?:ForecastMetric[] };
 const hour=3600000;
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
@@ -17,7 +17,6 @@ const visForCategory=(raw:string,vis:number|null)=>{
   return Math.max(0,vis+(bound==="M"?-1e-6:bound==="P"?1e-6:0));
 };
 const quality=(w:OperationalWeather,raw="")=>getFlightCategory(visForCategory(raw,w.visibilitySm),w.ceilingFt,w.skyCoverage).cat;
-const restrictive=(cat:string):cat is RestrictiveCategory=>cat==="MVFR"||cat==="IFR"||cat==="LIFR";
 const rank={VFR:0,MVFR:1,IFR:2,LIFR:3,UNAVAILABLE:-1} as const;
 const toDay=(d:Date)=>d.toISOString().slice(0,10);
 const showDate=(d:Date)=>new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",timeZone:"UTC"}).format(d).toUpperCase();
@@ -55,12 +54,13 @@ const reportVis=(raw:string,num:number)=>{
   const glyph=denom?({"1/4":"¼","1/2":"½","3/4":"¾"}[numer+"/"+denom]??numer+"/"+denom):numer;
   return (ineq==="M"?"<":ineq==="P"?">":"")+(whole?whole+" ":"")+glyph;
 };
-export function futureWxRestrictiveMetrics(raw:string,vis:number|null,ceiling:number|null):RestrictiveMetric[] {
-  const items:RestrictiveMetric[]=[];
+export function futureWxMetrics(raw:string,vis:number|null,ceiling:number|null,ceilingUnlimited=false):ForecastMetric[] {
   const visCat=getFlightCategory(visForCategory(raw,vis),null,"CLR").cat;
   const cigCat=getFlightCategory(10,ceiling,ceiling===null?"CLR":"BKN").cat;
-  if(vis!==null&&restrictive(visCat))items.push({kind:"VIS",text:"VIS "+reportVis(raw,vis)+" SM",category:visCat});
-  if(ceiling!==null&&restrictive(cigCat))items.push({kind:"CIG",text:"CIG "+ceiling.toLocaleString("en-US")+" FT",category:cigCat});
+  const items:ForecastMetric[]=[{kind:"CIG",text:"CIG "+(ceiling===null
+    ?ceilingUnlimited?"UNL":"N/A":ceiling.toLocaleString("en-US")+" FT"),
+    category:ceiling===null?(ceilingUnlimited?"VFR":"UNAVAILABLE"):cigCat}];
+  if(vis!==null)items.push({kind:"VIS",text:/\bCAVOK\b/.test(raw)?"VIS ≥10 KM":"VIS "+reportVis(raw,vis)+" SM",category:visCat});
   return items;
 }
 const llws=(raw:string)=>/(?:^|\s)WS\d{3}\/\d{5,6}KT(?=\s|[=.,;]|$)/.test(raw);
@@ -151,7 +151,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const windLabel=wind?windText(wind):prevailingText;
     if(lowShear&&codes.length)detail.push("LOW-LEVEL WIND SHEAR");
     if(category!=="UNAVAILABLE"&&category!=="VFR"&&category!==label)detail.push(category);
-    const metrics=futureWxRestrictiveMetrics(rawVis,vis,w.ceilingFt);
+    const metrics=futureWxMetrics(rawVis,vis,w.ceilingFt,w.ceilingUnlimited);
     detail.push(...metrics.map(metric=>metric.text));
     rows.push({id:p.id,start,stamp:futureWxTime(start,now,overlay||active?end:undefined),
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
@@ -172,8 +172,13 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       (p.weather.visibilitySm===null||p.weather.visibilitySm>5)&&
       (!p.weather.ceilingCoverage||p.weather.ceilingFt!==null&&p.weather.ceilingFt>3000))) {
     const clear=remaining.every(p=>p.weather.skyCondition==="clear"&&!p.weather.codes.length);
+    // A through-window summary must not present the opening period's values
+    // as if they were fixed for the whole window.
+    const states=remaining.map(p=>futureWxMetrics(p.raw,p.weather.visibilitySm,p.weather.ceilingFt,p.weather.ceilingUnlimited));
+    const metrics=states[0].map(m=>states.every(state=>state.some(other=>other.kind===m.kind&&other.text===m.text&&other.category===m.category))
+      ?m:{...m,text:m.kind+" VARIES",category:"UNAVAILABLE" as const});
     return {rows:[{id:"quiet",start:now,stamp:"VFR THROUGH "+futureWxTime(horizon,now),label:clear?"CLEAR":"NO SIGNIFICANT CHANGES",
-      detail:"",tone:"green",codes:[],theme:clear?"clear":"overcast",windIcon:false,priority:0}],empty:null};
+      detail:metrics.map(m=>m.text).join(" · "),metrics,tone:"green",codes:[],theme:clear?"clear":"overcast",windIcon:false,priority:0}],empty:null};
   }
   return {rows:[],empty:now<validStart?"FORECAST NOT YET VALID":"NO SIGNIFICANT CHANGE IN WINDOW"};
 }

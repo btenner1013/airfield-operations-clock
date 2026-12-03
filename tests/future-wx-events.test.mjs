@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildFutureWxEvents, futureWxLabel, futureWxTime, futureWxRestrictiveMetrics } from '../app/futureWxEvents.ts';
+import { buildFutureWxEvents, futureWxLabel, futureWxTime, futureWxMetrics } from '../app/futureWxEvents.ts';
 import { parseStructuredTaf } from '../app/aviationWeatherPriority.ts';
 
 const now=(s='2026-12-03T03:00Z')=>Date.parse(s);
@@ -123,19 +123,26 @@ test('conditional wind is separate from the prevailing wind and variable windows
  assert.equal(fromBoard(taf.replace('3SM TSRA','23020G32KT 3SM TSRA'),[]).rows.find(r=>r.conditional).windLabel,'230 @ 20 G32 kts');
 });
 
-test('only non-VFR metrics appear, using each metric’s own category',()=>{
- const map=(raw,vis,cig)=>futureWxRestrictiveMetrics(raw,vis,cig).map(({kind,text,category})=>[kind,text,category]);
- assert.deepEqual(map('3SM',3,3200),[['VIS','VIS 3 SM','MVFR']]);
- assert.deepEqual(map('4SM',4,900),[['VIS','VIS 4 SM','MVFR'],['CIG','CIG 900 FT','IFR']]);
- assert.deepEqual(map('1/4SM',.25,1700),[['VIS','VIS ¼ SM','LIFR'],['CIG','CIG 1,700 FT','MVFR']]);
- assert.deepEqual(map('P6SM',6,200),[['CIG','CIG 200 FT','LIFR']]);
- assert.deepEqual(map('P6SM',6,4000),[]);
- assert.deepEqual(map('',null,null),[]);
+test('visible ceiling and visibility retain independent categories',()=>{
+ const map=(raw,vis,cig,unl)=>futureWxMetrics(raw,vis,cig,unl).map(({kind,text,category})=>[kind,text,category]);
+ assert.deepEqual(map('3SM',3,3200),[['CIG','CIG 3,200 FT','VFR'],['VIS','VIS 3 SM','MVFR']]);
+ assert.deepEqual(map('4SM',4,900),[['CIG','CIG 900 FT','IFR'],['VIS','VIS 4 SM','MVFR']]);
+ assert.deepEqual(map('1/4SM',.25,1700),[['CIG','CIG 1,700 FT','MVFR'],['VIS','VIS ¼ SM','LIFR']]);
+ assert.deepEqual(map('P6SM',6,200),[['CIG','CIG 200 FT','LIFR'],['VIS','VIS >6 SM','VFR']]);
+ assert.deepEqual(map('',null,null),[['CIG','CIG N/A','UNAVAILABLE']]);
+ assert.deepEqual(map('P6SM SCT015',6,null,true),[['CIG','CIG UNL','VFR'],['VIS','VIS >6 SM','VFR']]);
+ assert.deepEqual(map('CAVOK',10,null,true),[['CIG','CIG UNL','VFR'],['VIS','VIS ≥10 KM','VFR']]);
 });
 test('metric boundaries and qualified visibility trigger the correct color',()=>{
- assert.deepEqual(futureWxRestrictiveMetrics('5SM',5,3000).map(m=>m.category),['MVFR','MVFR']);
- assert.deepEqual(futureWxRestrictiveMetrics('1SM',1,500).map(m=>m.category),['IFR','IFR']);
- assert.deepEqual(futureWxRestrictiveMetrics('M1SM',1,1000).map(m=>m.category),['LIFR','MVFR']);
- assert.deepEqual(futureWxRestrictiveMetrics('M3SM',3,499).map(m=>m.category),['IFR','LIFR']);
- assert.deepEqual(futureWxRestrictiveMetrics('P5SM',5,3001),[]);
+ assert.deepEqual(futureWxMetrics('5SM',5,3000).map(m=>m.category),['MVFR','MVFR']);
+ assert.deepEqual(futureWxMetrics('1SM',1,500).map(m=>m.category),['IFR','IFR']);
+ assert.deepEqual(futureWxMetrics('M1SM',1,1000).map(m=>m.category),['MVFR','LIFR']);
+ assert.deepEqual(futureWxMetrics('M3SM',3,499).map(m=>m.category),['LIFR','IFR']);
+ assert.deepEqual(futureWxMetrics('P5SM',5,3001).map(m=>m.category),['VFR','VFR']);
+});
+test('forecast rows distinguish unlimited, unknown and varying ceiling',()=>{
+ assert.match(talk(base).rows[0].detail,/^CIG UNL · VIS >6 SM$/);
+ assert.match(talk('16006KT P6SM BKN080 FM031530 15010KT P6SM BKN090').rows[0].detail,/^CIG VARIES · VIS >6 SM$/);
+ assert.match(talk(base+' FM031430 14008KT 1/2SM FG VV///').rows[0].detail,/CIG N\/A · VIS ½ SM/);
+ assert.match(talk(base+' PROB30 0318/0322 3SM TSRA').rows[0].detail,/CIG UNL · VIS 3 SM/);
 });
