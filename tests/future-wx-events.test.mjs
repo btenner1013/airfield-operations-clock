@@ -16,7 +16,7 @@ test('approved KMEM example keeps showers, gusty showers and conditional thunder
   assert.deepEqual(rows.map(r=>r.label),['LIGHT RAIN SHOWERS','LIGHT RAIN SHOWERS','PSBL TSTMS WITH RAIN']);
   assert.deepEqual(rows.map(r=>r.codes),[['-SHRA'],['-SHRA'],['TSRA']]);
   assert.equal(rows[1].windIcon,false);
-  assert.match(rows[1].detail,/14G22 KT.*CIG 3,000 FT/);
+  assert.match(rows[1].detail,/170 @ 14 G22 kts.*CIG 3,000 FT/);
   assert.equal(rows[2].stamp,'04 DEC 00:00z–06:00z');
   assert.equal(rows[2].tone,'amber');
   assert.match(rows[2].detail,/PROB30/);
@@ -26,7 +26,7 @@ test('an explicit dry FM never inherits the rain icon',()=>{
  assert.equal(rows.length,2);
  assert.deepEqual(rows[1].codes,[]);
  assert.equal(rows[1].stamp,'17:30z');
- assert.match(rows[1].detail,/18G32 KT/);
+ assert.match(rows[1].detail,/240 @ 18 G32 kts/);
 });
 test('a wind-only change in VFR gets a wind icon',()=>{
  const [row]=talk(base+' FM031730 24018G32KT P6SM SKC').rows;
@@ -85,4 +85,11 @@ test('a forecast IFR ceiling remains visible when the window is open but observe
  const result=talk(base+' FM030100 16006KT P6SM OVC008','2026-12-03T03:00Z',{available:true,codes:[],category:'VFR'});
  assert.equal(result.rows[0].label,'IFR');
  assert.match(result.rows[0].detail,/CIG 800 FT/);
+});
+
+test('wind uses padded speed, normal direction text, and a separated capital gust separator and kts',()=>{
+ const synthetic=base+' FM031730 04009G23KT P6SM SKC FM032030 VRB12G35KT P6SM SKC';
+ const {rows}=talk(synthetic);
+ assert.equal(rows[0].detail.split(' · ')[0],'040 @ 09 G23 kts');
+ assert.equal(rows[1].detail.split(' · ')[0],'VRB @ 12 G35 kts');
 });

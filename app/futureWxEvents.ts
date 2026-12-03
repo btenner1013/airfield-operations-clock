@@ -27,7 +27,9 @@ function windChanged(a:ParsedForecastWind|null,b:ParsedForecastWind|null) {
     (b.speedKt>=20&&(!a||a.speedKt<20||Math.abs(b.speedKt-a.speedKt)>=10)) ||
     (!!a&&b.speedKt>=12&&(directionDelta(a.directionDegrees,b.directionDegrees)>=45||a.directionType!==b.directionType));
 }
-const windText=(w:ParsedForecastWind)=> (w.directionType==="calm"?"CALM WIND":(w.directionDegrees===null?"VRB":String(w.directionDegrees).padStart(3,"0")+"°")+" @ "+Math.round(w.speedKt)+(w.gustKt===null?"":"G"+Math.round(w.gustKt))+" KT");
+const windText=(w:ParsedForecastWind)=>w.directionType==="calm"?"CALM WIND":
+  (w.directionDegrees===null?"VRB":String(w.directionDegrees).padStart(3,"0"))+" @ "+
+  String(Math.round(w.speedKt)).padStart(2,"0")+(w.gustKt===null?"":" G"+Math.round(w.gustKt))+" kts";
 export function futureWxLabel(codes:string[]) {
   const words=resolvePhenomenaLabels(codes);
   return [words.label,words.secondaryLabel].filter(Boolean).join(" & ")
