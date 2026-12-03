@@ -83,7 +83,7 @@ export function classifyTafFreshness(times:TafTimes, nowMs:number):TafFreshness 
 }
 
 const METAR_KEYS:(keyof Weather)[]=["temperatureF","condition","description","operationalWeather","observationTime","source","cloudCoverage","cloudBaseFt","visibilitySm","phenomena","metarObsIso","rawMetar"];
-const TAF_KEYS:(keyof Weather)[]=["forecast","tafHazards","tafIssueIso","tafValidStartIso","tafValidEndIso"];
+const TAF_KEYS:(keyof Weather)[]=["forecast","tafHazards","tafIssueIso","tafValidStartIso","tafValidEndIso","rawTaf"];
 const MODEL_KEYS:(keyof Weather)[]=["feelsLikeF","humidity","modelObsIso","sunriseLocal","sunsetLocal","solarDays"];
 
 function integerInRange(value:unknown,min:number,max:number):value is number {
@@ -112,7 +112,7 @@ function isObservedWind(value:unknown):value is CurrentWindRecord {
   return isCurrentWind(value)&&(value.source==="ATIS"||value.source==="METAR");
 }
 
-function isCurrentObservedWind(value:unknown, referenceIso:string|null):value is CurrentWindRecord {
+export function isCurrentObservedWind(value:unknown, referenceIso:string|null):value is CurrentWindRecord {
   if(!isObservedWind(value)||!validDate(value.observedAt)||!validDate(referenceIso)) return false;
   const ageMinutes=(Date.parse(referenceIso)-Date.parse(value.observedAt))/60000;
   const maximum=value.source==="ATIS"?ATIS_WIND_CURRENT_MINUTES:METAR_WIND_CURRENT_MINUTES;
@@ -153,7 +153,7 @@ export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weathe
   if((!result.metarValid||olderObservation)&&validDate(previous.metarObsIso)) preserve(merged,previous,METAR_KEYS);
   if(!result.windValid&&isCurrentObservedWind(previous.currentWind,result.weather.lastRefreshAttemptIso)) merged.currentWind=previous.currentWind;
   if(!result.feedReached) merged.currentLightning={...result.weather.currentLightning,isStale:false,isUnavailable:true};
-  if(!result.tafValid&&validDate(previous.tafValidEndIso)) {
+  if(!result.tafValid&&validDate(previous.tafValidEndIso)&&!(/\b(?:CNL|NIL)\b/.test(result.weather.rawTaf||""))) {
     preserve(merged,previous,TAF_KEYS);
     const samples=result.modelValid?incomingForecast:[];
     merged.forecast=rematchPrecipitation(previous.forecast,samples,result);

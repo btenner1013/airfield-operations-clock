@@ -80,6 +80,7 @@ export type Weather = {
   lastRefreshSuccessIso:string|null;
   feedError:string|null;
   rawMetar?:string|null;
+  rawTaf?:string|null;
 };
 
 export type WeatherFetchResult = {

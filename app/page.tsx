@@ -15,7 +15,7 @@ import PreviewLab from "./PreviewLab";
 import { NO_LIGHTNING, compactLightningDisplay, lightningForAnimation, lightningPlacement, parseCurrentLightning, type LightningLevel, type LightningReport, type LightningTone } from "./lightning";
 import { useLightningScheduler } from "./useLightning";
 import { applyStructuredTaf, extractAviationPhenomena, parseAviationSky, parseStructuredTaf, resolveOperationalWeather } from "./aviationWeatherPriority";
-import { withOptionalWeatherDeadline, classifyMetarFreshness, classifyTafFreshness, createRefreshCoordinator, installWeatherRefreshLifecycle, mergeWeather, parseMetarObservedAt, parseTafTimes, restoreRunwayOperationsCache, restoreWeatherCache, serializeWeatherCache } from "./weatherRefresh";
+import { isCurrentObservedWind, withOptionalWeatherDeadline, classifyMetarFreshness, classifyTafFreshness, createRefreshCoordinator, installWeatherRefreshLifecycle, mergeWeather, parseMetarObservedAt, parseTafTimes, restoreRunwayOperationsCache, restoreWeatherCache, serializeWeatherCache } from "./weatherRefresh";
 import { calculateBirdObservationAge, formatBwcCalendarStamp, parseAhasTimestampIso } from "./birdWatch";
 import { readWindShearAtis, advanceWindShear, presentWindShear } from "./windShear";
 import type { CloudCoverage, Forecast, SolarDay, Theme, Weather, WeatherFetchResult } from "./weatherTypes";
@@ -28,6 +28,8 @@ import SceneryWindsock from "./SceneryWindsock";
 import RunwayPlacement from "./RunwayPlacement";
 import { markRunwayOperationsLastKnown, normalizeRunwayOperations } from "./runwayOperations";
 import WeatherIcon from "./WeatherIcon";
+import FutureWxCard from "./FutureWxCard";
+import { buildFutureWxEvents } from "./futureWxEvents";
 import SolarLunarInstrument from "./SolarLunarInstrument";
 import BirdWatchGlyph from "./BirdWatchGlyph";
 import CurrentWeatherTrend from "./CurrentWeatherTrend";
@@ -250,7 +252,7 @@ async function getWeather(signal?:AbortSignal):Promise<WeatherFetchResult> {
   });
   const windValid=currentWind!==null;
   const healthy=metarValid&&tafValid&&metarFetchStatus==="OK"&&tafFetchStatus==="OK";
-  const weather:Weather={...model,currentOpsWeather:normalizeCurrentOpsWeather(ops),windShearCandidate:readWindShearAtis(ops),runwayOperations:normalizeRunwayOperations(ops),temperatureF:metar?.temperatureF??model.temperatureF,condition:metar?.condition??model.condition,description:metar?.description??model.description,operationalWeather:metar?.operationalWeather??model.operationalWeather,currentLightning:metar?.currentLightning??model.currentLightning,currentWind:currentWind??model.currentWind,observationTime:currentWind?.observedAt??(metarValid?metarObsIso:model.observationTime),forecast:tafProduct?.forecast??model.forecast,tafHazards:tafProduct?.hazards??[],wxAlertSourceContext:{metarObservedAt:ops.metarObservedZ,atisObservedAt:ops.atisObservedZ,metarStatus:ops.metarFetchStatus,atisStatus:ops.atisFetchStatus},wxPrimaryAlert:ops.wxPrimaryAlert,wxSecondaryAlert:ops.wxSecondaryAlert,wxAlertText:ops.wxAlertText||"",wxAlertTone:ops.wxAlertTone||"none",wxAlertPulse:!!ops.wxAlertPulse,wxAlertFlash:!!ops.wxAlertFlash,wxAlertVisible:!!ops.wxAlertVisible,birdRisk:(ops.bwcAhasRisk||ops.bwc||"UNAVAILABLE").toUpperCase(),birdBasis:(ops.bwcBasedOn||"AHAS").toUpperCase(),birdUpdated:ops.bwcUpdatedZ||"—",source:metarValid?"METAR":"MODEL",cloudCoverage:sky?.cloudCoverage??model.cloudCoverage,cloudBaseFt:sky?sky.cloudBaseFt:model.cloudBaseFt,visibilitySm:sky?sky.visibilitySm:model.visibilitySm,phenomena:metarValid?(phenomena??[]):model.phenomena,metarObsIso:metarValid?metarObsIso:null,tafIssueIso:tafTimes.issueIso,tafValidStartIso:tafTimes.validStartIso,tafValidEndIso:tafTimes.validEndIso,metarFetchStatus,tafFetchStatus,bwcFetchStatus,feedStatus:healthy?"OK":"DEGRADED",requestStatus:"IDLE",lastRefreshAttemptIso:null,lastRefreshSuccessIso:null,feedError:healthy?null:"UPSTREAM DEGRADED",rawMetar:metarValid?rawMetar:null};
+  const weather:Weather={...model,rawTaf:tafValid||/\b(?:CNL|NIL)\b/.test(rawTaf)?rawTaf:null,currentOpsWeather:normalizeCurrentOpsWeather(ops),windShearCandidate:readWindShearAtis(ops),runwayOperations:normalizeRunwayOperations(ops),temperatureF:metar?.temperatureF??model.temperatureF,condition:metar?.condition??model.condition,description:metar?.description??model.description,operationalWeather:metar?.operationalWeather??model.operationalWeather,currentLightning:metar?.currentLightning??model.currentLightning,currentWind:currentWind??model.currentWind,observationTime:currentWind?.observedAt??(metarValid?metarObsIso:model.observationTime),forecast:tafProduct?.forecast??model.forecast,tafHazards:tafProduct?.hazards??[],wxAlertSourceContext:{metarObservedAt:ops.metarObservedZ,atisObservedAt:ops.atisObservedZ,metarStatus:ops.metarFetchStatus,atisStatus:ops.atisFetchStatus},wxPrimaryAlert:ops.wxPrimaryAlert,wxSecondaryAlert:ops.wxSecondaryAlert,wxAlertText:ops.wxAlertText||"",wxAlertTone:ops.wxAlertTone||"none",wxAlertPulse:!!ops.wxAlertPulse,wxAlertFlash:!!ops.wxAlertFlash,wxAlertVisible:!!ops.wxAlertVisible,birdRisk:(ops.bwcAhasRisk||ops.bwc||"UNAVAILABLE").toUpperCase(),birdBasis:(ops.bwcBasedOn||"AHAS").toUpperCase(),birdUpdated:ops.bwcUpdatedZ||"—",source:metarValid?"METAR":"MODEL",cloudCoverage:sky?.cloudCoverage??model.cloudCoverage,cloudBaseFt:sky?sky.cloudBaseFt:model.cloudBaseFt,visibilitySm:sky?sky.visibilitySm:model.visibilitySm,phenomena:metarValid?(phenomena??[]):model.phenomena,metarObsIso:metarValid?metarObsIso:null,tafIssueIso:tafTimes.issueIso,tafValidStartIso:tafTimes.validStartIso,tafValidEndIso:tafTimes.validEndIso,metarFetchStatus,tafFetchStatus,bwcFetchStatus,feedStatus:healthy?"OK":"DEGRADED",requestStatus:"IDLE",lastRefreshAttemptIso:null,lastRefreshSuccessIso:null,feedError:healthy?null:"UPSTREAM DEGRADED",rawMetar:metarValid?rawMetar:null};
   weather.currentLightning=resolveCurrentLightning(ops,weather.currentLightning);
   return {weather,metarValid,tafValid,modelValid,windValid,feedReached:true};
 }
@@ -637,6 +639,10 @@ export default function Home() {
   const feed=weather.feedStatus;
   const wxClass=metarState==="STALE"||metarState==="UNAVAILABLE"?"warn":feed==="OK"?"ok":feed==="OFFLINE"?"off":"chk";
   const metarDiagnostic=metarState==="UNAVAILABLE"?"METAR UNAVAILABLE":`METAR ${aviationStamp(weather.metarObsIso)} · AGE ${ageStr} · ${metarState}`;
+  const eventTaf=useMemo(()=>{
+    if(typeof weather.rawTaf!=="string"||weather.rawTaf.length>18000||/\b(?:BECMG|NIL|CNL)\b/.test(weather.rawTaf)||!weather.tafIssueIso)return null;
+    return parseStructuredTaf(weather.rawTaf,new Date(weather.tafIssueIso));
+  },[weather.rawTaf,weather.tafIssueIso]);
   const tafDiagnostic=tafState==="UNAVAILABLE"?"TAF UNAVAILABLE":`TAF ${aviationStamp(weather.tafIssueIso)} · ${tafState==="CURRENT"?`VALID TO ${aviationStamp(weather.tafValidEndIso)}`:tafState}`;
   const feedDiagnostic=feed==="OK"?`FEED OK · UPDATED ${aviationStamp(weather.lastRefreshSuccessIso)}`:`FEED ${feed} · LAST OK ${aviationStamp(weather.lastRefreshSuccessIso)}`;
   // PoP silently falls back to the model when the pinned gridpoint stops answering, so the
@@ -649,6 +655,12 @@ export default function Home() {
   const flightCat = currentReadings.usesOps
     ? getFlightCategory(currentReadings.visibility?.value??null,currentReadings.ceiling?.value.kind==="height"?currentReadings.ceiling.value.feet:null,currentReadings.ceiling?.value.kind==="height"?"BKN":"CLR",!!currentReadings.ceiling&&!!currentReadings.visibility)
     : getFlightCategory(effVisibility, effBase, effCoverage, currentPresentation.simulated || (metarState === "CURRENT" && !!weather.operationalWeather && weather.operationalWeather.skyCondition !== "unavailable"));
+  const wxEvents=buildFutureWxEvents(eventTaf,now.getTime(),{
+    codes:currentPresentation.codes,
+    category:flightCat.cat,
+    wind:!currentPresentation.simulated&&isCurrentObservedWind(effectiveWind,now.toISOString())?effectiveWind:null,
+    available:!currentPresentation.simulated&&(metarState==="CURRENT"||sceneWeather!==weather)&&currentPresentation.condition!=="neutral"
+  });
   const flybyAllowed = isFlybyWeatherAllowed(weather, flightCat);
   useEffect(()=>{ flybyAllowedRef.current = flybyAllowed; },[flybyAllowed]);
   const moonInfo = useMemo(() => resolveMoonPreview(getMoonPhase(now), debugMoon), [now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), debugMoon]);
@@ -754,7 +766,10 @@ export default function Home() {
             })()}
           </div>
         </article>
-        {(() => {
+        {!debugFutureWeather&&!debugAlert ? (
+          <FutureWxCard rows={wxEvents.rows} empty={wxEvents.empty}
+            retained={wxEvents.rows.length>0&&(weather.tafFetchStatus!=="OK"||feed==="OFFLINE")} nightAt={iso=>isNightAt(iso,solar.sunrise,solar.sunset)} />
+        ) : (() => {
           const hasHazard=alertSegments.length>0;
           const hazardTone=alertDisplay.colorClass.replace("alert-","");
           // Strictly filter Future Weather to upcoming future hours (iso > now). Only display pure future blocks (1, 2, or 3).

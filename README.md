@@ -43,6 +43,12 @@ Remove the query string or use the Preview Lab's LIVE link to return to live wea
 
 The solar/lunar, current weather, bird watch and future-weather cards now have clearer readings and grouping alongside the accepted wind instrument. The original circular solar-lunar dial is restored with clearer markings and depth. The moon graphic and all phase information appear only at night, with correct waxing/waning geometry. See the **[Information Bar guide](docs/INFORMATION-BAR.md)** for data boundaries and preview examples, plus the **[scenario audit](docs/SCENARIO-VERIFICATION.md)** for supported-phenomenon fixes and verification limits.
 
+### Future WX at a glance
+
+The live clock shows up to three meaningful KMEM TAF changes, in chronological order, looking ahead up to 24 hours within forecast validity. Higher-impact events get a slot before routine changes. A quiet verified VFR window gets a single summary instead of hourly filler. Times are UTC (HH:mmz), including dates when needed. Conditional groups retain their probability or TEMPO label even after the window starts. Colors reinforce, never replace, the hazard labels: blue precip, amber conditional weather, red high-impact prevailing hazards, magenta LIFR, green VFR or recovery.
+
+Future WX does not drive observation badges, alerts, or weather animation. Current weather, lightning, wind shear and microburst alerts retain their separate source and freshness rules. The Ops Board forecast is unchanged.
+
 ## Local testing
 
 Install Node.js 22 or newer, run `npm ci`, then `npm run dev`. For a GitHub Pages production check, run `npx next build`; the static site is written to `out/`. Test at 1920×1080 and 1024×768, confirm local and Zulu dates around UTC midnight, disable the network to verify cached weather behavior, and exercise each debug theme.

@@ -1,0 +1,29 @@
+.future-wx-card { min-width: 0; }
+.future-wx-list { display: grid; gap: clamp(3px,.55vh,8px); margin-top: clamp(3px,.7vh,9px); min-width: 0; }
+.future-wx-event {
+  --future-tone: #b9cfdd;
+  display: grid; grid-template-columns: clamp(20px,1.75vw,34px) minmax(0,1fr); align-items: center;
+  gap: clamp(5px,.5vw,10px); padding: clamp(2px,.43vh,6px) clamp(5px,.56vw,11px);
+  border: 1px solid color-mix(in srgb,var(--future-tone) 36%,transparent);
+  border-inline-start: 3px solid var(--future-tone); border-radius: 5px;
+  background: color-mix(in srgb,var(--future-tone) 8%,transparent); color: var(--future-tone);
+  font-family: Consolas,"Liberation Mono",monospace;
+}
+.future-wx-event[data-tone="blue"] { --future-tone: #73caff; }
+.future-wx-event[data-tone="amber"] { --future-tone: #ffd076; }
+.future-wx-event[data-tone="red"] { --future-tone: #ff938d; }
+.future-wx-event[data-tone="magenta"] { --future-tone: #ff9dd9; }
+.future-wx-event[data-tone="green"] { --future-tone: #87dcb1; }
+.future-wx-icon { min-width: 0; display: grid; place-items: center; }
+.future-wx-icon .wx-pictogram { font-size: clamp(17px,1.55vw,30px); }
+.future-wx-wind { font-size: clamp(14px,1.28vw,24px); }
+.future-wx-copy { min-width: 0; display: grid; line-height: 1.14; gap: 1px; overflow-wrap: anywhere; }
+.future-wx-copy strong { font-size: clamp(11px,.94vw,19px); letter-spacing: .01em; }
+.future-wx-stamp, .future-wx-detail { color: #cae0e9; font-weight: 600; font-size: clamp(9px,.71vw,14px); font-variant-numeric: tabular-nums; }
+.future-wx-stamp { letter-spacing: .035em; }
+.future-wx-retained { color: #ffd076; font-size: clamp(8px,.6vw,11px); white-space: nowrap; }
+@media(max-width:700px) {
+  .future-wx-event { padding-block:4px; }
+  .future-wx-copy strong { font-size: 12px; }
+  .future-wx-stamp,.future-wx-detail { font-size: 10px; }
+}
