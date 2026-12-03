@@ -104,13 +104,13 @@ test("Current weather uses plain precipitation names while forecasts retain Zulu
  const r=routed(atis,null,{text:atis.displayText});
  assert.equal(r.current.length,1);assert.equal(r.future.length,0);
  assert.equal(r.current[0].observationSource,"ATIS");
- assert.equal(r.current[0].presentationText,"LIGHT RAIN NOW");
+ assert.equal(r.current[0].presentationText,"-RA NOW");
  const metar=routed({...rain,forecastTiming:"TEMPO 22–24Z"},null,{text:rain.displayText}).current[0];
- assert.equal(metar.observationSource,"METAR");assert.equal(metar.presentationText,"RAIN NOW");
+ assert.equal(metar.observationSource,"METAR");assert.equal(metar.presentationText,"RA NOW");
  const possible=routed({...future,tafWindow:"04 NOV 00-04Z"},null,{text:future.displayText}).future[0];
  assert.equal(possible.observationSource,null);assert.equal(possible.presentationText,"PSBL -TSRA 04 NOV 00–04Z");
  const heavy=routed({...rain,code:"+RA",displayText:"🌧️ +RA METAR"},null,{text:"🌧️ +RA METAR"}).current[0];
- assert.equal(heavy.presentationText,"HEAVY RAIN NOW");
+ assert.equal(heavy.presentationText,"+RA NOW");
  const stale=routed(atis,null,{text:atis.displayText},{...context,retained:true}).current[0];
  assert.equal(stale.observationSource,"ATIS");assert.equal(stale.presentationText,"LIGHT RAIN");
 });
@@ -119,9 +119,9 @@ test("non-rain phenomena use the supplied plain label without repeating dual-sou
  const metar={...rain,code:"BR",displayText:"🌫️ BR METAR",label:"MIST / MIST",forecastTiming:"through 04 NOV 1000Z"};
  const r=routed(metar,null,{text:metar.displayText}).current[0];
  assert.equal(r.observationSource,"METAR");
- assert.equal(r.presentationText,"MIST NOW");
+ assert.equal(r.presentationText,"BR NOW");
  const ash={...rain,code:"VA/TSRA",displayText:"🌋 VA / TSRA METAR",label:"VOLCANIC ASH / THUNDERSTORM RAIN"};
- assert.equal(routed(ash,null,{text:ash.displayText}).current[0].presentationText,"VOLCANIC ASH / THUNDERSTORM RAIN NOW");
+ assert.equal(routed(ash,null,{text:ash.displayText}).current[0].presentationText,"VA / TSRA NOW");
 });
 
 

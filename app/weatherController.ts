@@ -62,7 +62,7 @@ export function buildWeatherEffects(input: WeatherEffectInput) {
         cls.thick = drizzle ? .7 : heavy ? (localRain ? 1.55 : 1.3) : (localRain ? 1.30 : 1);
         // Keep the pale highlight but give daytime rain a darker edge so
         // it stands out against pale cloud without dimming the wallpaper.
-        cls.outlineAlpha = localRain && !input.night ? .66 : 0;
+        cls.outlineAlpha = localRain && !input.night ? .88 : 0;
         cls.burst = fx.shower && !input.reduced;
       }
     }

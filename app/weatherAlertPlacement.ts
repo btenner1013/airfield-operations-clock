@@ -74,7 +74,7 @@ function boardAlertText(alert: Record<string, unknown>, display: WxAlertDisplay,
   const onField = observedCode && code.split("/").every(token => !/^[-+]?(?:VC|RE|LLWS)/.test(token));
   const now = onField && label && !obs.stale && text(status).toUpperCase() === "OK"
     && (!isAtis || context.atisSourceIsCurrent === true) && elapsed >= -5 && elapsed < (isAtis ? 60 : 75);
-  return now && !/\bNOW\b/.test(label) ? `${label} NOW` : label;
+  return now ? `${observedCode} NOW` : label;
 }
 
 /** Move already-selected Ops hazards; do not recalculate severity, source priority, or TAF windows.

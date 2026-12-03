@@ -155,13 +155,19 @@ export default function PrecipCanvas({spec,atmosphere,backgroundSrc,paused,night
         }
         if(p.seed>visibleThreshold)continue;
         const showerAlpha=frozenShower?frozenShowerOpacity(now,p.phase,p.seed):1;
-        const particleAlpha=cls.alpha*(.35+p.depth*.65)*precipOpacity*showerAlpha*(atmosphereRef.current.reduced?1:Math.min(1,p.age/1.3));ctx.globalAlpha=particleAlpha;
+        // Falling rain can cross the screen before a long particle fade completes.
+        // Let daytime field drops develop visible contrast early in their fall.
+        const dayContrast=clamp(cls.outlineAlpha/.88);
+        const fadeSeconds=1.3-dayContrast*.98;
+        const particleAlpha=cls.alpha*(.35+p.depth*.65)*precipOpacity*showerAlpha*(atmosphereRef.current.reduced?1:Math.min(1,p.age/fadeSeconds));ctx.globalAlpha=particleAlpha;
         if(cls.shape==="streak"){
-          const dx=p.v?p.vx*(p.len/p.v):0,lineWidth=cls.thick*(.82+p.depth*.35);
-          ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-dx,p.y-p.len);
+          const foreground=dayContrast*clamp((p.depth-.66)/.34);
+          const length=p.len*(1+foreground*.3);
+          const dx=p.v?p.vx*(length/p.v):0,lineWidth=cls.thick*(.82+p.depth*.35)+foreground*.85;
+          ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-dx,p.y-length);
           if(cls.outlineAlpha>.01){
             ctx.strokeStyle="#203b4c";
-            ctx.lineWidth=lineWidth+1.65;
+            ctx.lineWidth=lineWidth+1.65+foreground*.6;
             ctx.globalAlpha=particleAlpha*cls.outlineAlpha;
             ctx.stroke();
           }

@@ -30,7 +30,7 @@ export function currentWeatherPresentation(input: {
       && input.description === observed.label;
     return {
       condition: input.condition,
-      label: onFieldNow ? `${input.description} NOW` : input.description,
+      label: onFieldNow ? `${observed.code} NOW` : input.description,
       secondaryLabel: observed?.secondaryLabel ?? null,
       codes: observed?.codes ?? input.phenomena,
       simulated: false,
