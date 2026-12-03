@@ -1,10 +1,10 @@
 import type { Theme } from "./weatherTypes";
-import { isTafPeriodActive, resolvePhenomenaLabels, withInheritedSky, type OperationalWeather, type TafTimeline } from "./aviationWeatherPriority.ts";
+import { extractAviationPhenomena, isTafPeriodActive, resolvePhenomenaLabels, withInheritedSky, type OperationalWeather, type TafTimeline } from "./aviationWeatherPriority.ts";
 import { getFlightCategory } from "./currentSky.ts";
 import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } from "./forecastWind.ts";
 
 export type FutureWxTone = "blue"|"amber"|"red"|"magenta"|"green"|"neutral";
-export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; priority:number };
+export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; priority:number; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean };
 const hour=3600000;
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
@@ -49,7 +49,19 @@ const reportVis=(raw:string,num:number)=>{
 const llws=(raw:string)=>/(?:^|\s)WS\d{3}\/\d{5,6}KT(?=\s|[=.,;]|$)/.test(raw);
 type Output={rows:FutureWxEvent[];empty:string|null};
 type Observation = { codes:string[]; available:boolean; category?:ReturnType<typeof quality>; wind?:ParsedForecastWind|null };
-export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observed:Observation={codes:[],available:false}):Output {
+function boardForecastSelection(records:readonly unknown[],now:number) {
+  for (const raw of records) {
+    if(!raw||typeof raw!=="object")continue;
+    const r=raw as Record<string,unknown>;
+    if(!Array.isArray(r.sources)||r.sources.length!==1||r.sources[0]!=="TAF"||r.severity!=="forecast"||
+       typeof r.code!=="string"||typeof r.tafStartIso!=="string"||typeof r.tafEndIso!=="string")continue;
+    const start=Date.parse(r.tafStartIso),end=Date.parse(r.tafEndIso),codes=extractAviationPhenomena(r.code);
+    if(Number.isFinite(start)&&Number.isFinite(end)&&end>now&&end>start&&codes.length)return {start,end,codes,group:typeof r.tafGroupType==="string"?r.tafGroupType.toUpperCase():""};
+  }
+  return null;
+}
+
+export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observed:Observation={codes:[],available:false},boardAlerts:readonly unknown[]=[]):Output {
   if(!timeline||!Number.isFinite(now))return {rows:[],empty:"FORECAST UNAVAILABLE"};
   const validStart=Date.parse(timeline.validStartIso), validEnd=Date.parse(timeline.validEndIso);
   if(now>=validEnd||!Number.isFinite(validStart)||!Number.isFinite(validEnd))return {rows:[],empty:"FORECAST UNAVAILABLE"};
@@ -57,6 +69,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const prevailing=timeline.prevailing.filter(p=>Date.parse(p.toIso)>validStart);
   const windAt=(t:number)=>resolveForecastWind(timeline.windPeriods,t);
   const candidates=[...prevailing,...timeline.overlays];
+  const boardTop=boardForecastSelection(boardAlerts,now);
   for(const p of candidates) {
     const start=Math.max(Date.parse(p.fromIso),validStart), end=Date.parse(p.toIso);
     if(start>=horizon||end<=now||!Number.isFinite(start))continue;
@@ -87,6 +100,12 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
           (observed.available&&observed.category&&observed.category!=="UNAVAILABLE"
             ? rank[category]>=1&&rank[category]>rank[observed.category] : rank[category]>=2) || activeWindChange
         : weatherChange&&!observedOngoing || windChange || lowShear&&!prevShear || categoryChange || ceilingDrop || visDrop;
+    const groupMatches=!boardTop?.group||
+      (/^PROB(30|40)/.test(boardTop.group)?boardTop.group.startsWith("PROB"+p.weather.probability):
+        boardTop.group==="TEMPO"?p.weather.temporary:!overlay);
+    const boardMatch=!!boardTop&&groupMatches&&boardTop.start===start&&boardTop.codes.every(code=>p.weather.codes.includes(code))&&
+      (overlay?boardTop.end===end:boardTop.end>=end);
+    include ||= boardMatch;
     // A conditional group may omit sky/vis. Do not generate an event just because
     // the inherited restrictive ceiling happens to already be in effect.
     if(overlay&&include&&!p.weather.codes.length&&!windChange&&!lowShear&&!categoryChange&&!visDrop&&!p.weather.ceilingCoverage) include=false;
@@ -98,11 +117,20 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const recovery=!overlay&&category==="VFR"&&categoryChange&&!sigWeather&&!lowShear;
     const high=codes.some(severe)||(wind?.gustKt??0)>=40||lowShear;
     const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"||displayWindChange?"amber":"neutral";
-    const label=codes.length?futureWxLabel(codes):recovery?"VFR RETURNS":lowShear?"LOW-LEVEL WIND SHEAR":category!=="UNAVAILABLE"&&(categoryChange||ceilingDrop||visDrop)?category:displayWindChange?"WIND CHANGE":"WEATHER CHANGE";
+    const label=codes.length?futureWxLabel(boardMatch?boardTop!.codes:codes):recovery?"VFR RETURNS":lowShear?"LOW-LEVEL WIND SHEAR":category!=="UNAVAILABLE"&&(categoryChange||ceilingDrop||visDrop)?category:displayWindChange?"WIND CHANGE":"WEATHER CHANGE";
     const detail:string[]=[];
     if(p.weather.probability!==null)detail.push("PROB"+p.weather.probability);
     if(p.weather.temporary)detail.push("TEMPO");
-    if(wind&&(displayWindChange||(wind.gustKt??0)>=20))detail.push(windText(wind));
+    const remainingCodes=boardMatch?codes.filter(code=>!boardTop!.codes.includes(code)):[];
+    if(remainingCodes.length)detail.push(futureWxLabel(remainingCodes));
+    // Only call a fallback "prevailing wind" if it is known across the entire
+    // conditional window. Don't label it as the wind expected in the storm.
+    const firstPrev=overlay&&!wind?windAt(Math.max(start,now)):null;
+    const lastPrev=overlay&&!wind?windAt(end-1):null;
+    const prevailingText=firstPrev&&lastPrev?(firstPrev.raw===lastPrev.raw&&
+      (timeline.windPeriods??[]).filter(period=>Date.parse(period.fromIso)<end&&Date.parse(period.toIso)>Math.max(start,now))
+        .every(period=>period.wind?.raw===firstPrev.raw)?"PREV WIND "+windText(firstPrev):"PREV WIND VARIES"):"";
+    const windLabel=wind?windText(wind):prevailingText;
     if(lowShear&&codes.length)detail.push("LOW-LEVEL WIND SHEAR");
     if(category!=="UNAVAILABLE"&&category!=="VFR"&&category!==label)detail.push(category);
     if(vis!==null&&(vis<=6||recovery||visDrop))detail.push("VIS "+reportVis(overlay&&p.weather.visibilitySm===null?base?.raw??"":p.raw,vis)+" SM");
@@ -110,10 +138,15 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     rows.push({id:p.id,start,stamp:futureWxTime(start,now,overlay||active?end:undefined),
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
       theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:!codes.length&&displayWindChange&&!lowShear&&!ceilingDrop&&!categoryChange,
+      conditional:overlay,boardTop:boardMatch,windLabel,windSignificant:displayWindChange||(wind?.gustKt??0)>=40,
       priority:high?100:category==="LIFR"?90:category==="IFR"?80:overlay?60:50});
   }
   // Keep warnings from being buried by filler, but render selected blocks chronologically.
-  const chosen=rows.sort((a,b)=>b.priority-a.priority||a.start-b.start).slice(0,3).sort((a,b)=>a.start-b.start||Number(a.label.startsWith("PSBL"))-Number(b.label.startsWith("PSBL")));
+  const lead=rows.find(r=>r.boardTop);
+  const prevailingPair=lead?.conditional?rows.find(r=>!r.conditional&&r.start===lead.start&&r.codes.length):undefined;
+  const pinned=lead?(prevailingPair?[lead,prevailingPair]:[lead]):[];
+  const choices=rows.filter(r=>!pinned.includes(r)).sort((a,b)=>b.priority-a.priority||a.start-b.start);
+  const chosen=[...pinned,...choices.slice(0,3-pinned.length)].sort((a,b)=>a.start-b.start||Number(!!a.conditional)-Number(!!b.conditional));
   if(chosen.length)return {rows:chosen,empty:null};
   const remaining=prevailing.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon);
   if(now>=validStart&&remaining.length&&remaining.every(p=>quality(p.weather)==="VFR")&&

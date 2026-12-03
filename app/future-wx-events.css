@@ -2,7 +2,7 @@
 .future-wx-list { display: grid; gap: clamp(3px,.55vh,8px); margin-top: clamp(3px,.7vh,9px); min-width: 0; }
 .future-wx-event {
   --future-tone: #b9cfdd;
-  display: grid; grid-template-columns: clamp(20px,1.75vw,34px) minmax(0,1fr); align-items: center;
+  display: grid; grid-template-columns: minmax(0,24%) clamp(19px,1.5vw,31px) minmax(0,1fr); align-items: center;
   gap: clamp(5px,.5vw,10px); padding: clamp(2px,.43vh,6px) clamp(5px,.56vw,11px);
   border: 1px solid color-mix(in srgb,var(--future-tone) 36%,transparent);
   border-inline-start: 3px solid var(--future-tone); border-radius: 5px;
@@ -20,10 +20,13 @@
 .future-wx-copy { min-width: 0; display: grid; line-height: 1.14; gap: 1px; overflow-wrap: anywhere; }
 .future-wx-copy strong { font-size: clamp(11px,.94vw,19px); letter-spacing: .01em; }
 .future-wx-stamp, .future-wx-detail { color: #cae0e9; font-weight: 600; font-size: clamp(9px,.71vw,14px); font-variant-numeric: tabular-nums; }
-.future-wx-stamp { letter-spacing: .035em; }
+.future-wx-stamp { display:grid; gap:2px; letter-spacing: .015em; align-self: center; }
+.future-wx-stamp > span { overflow-wrap: anywhere; }
+.future-wx-surface-wind { white-space: nowrap; color: #b8cbd6; }
+.future-wx-surface-wind[data-significant="true"] { font-weight: 800; color: #fff0cf; }
 .future-wx-retained { color: #ffd076; font-size: clamp(8px,.6vw,11px); white-space: nowrap; }
 @media(max-width:700px) {
-  .future-wx-event { padding-block:4px; }
+  .future-wx-event { padding-block:4px; grid-template-columns:minmax(0,24%) 19px minmax(0,1fr); }
   .future-wx-copy strong { font-size: 12px; }
   .future-wx-stamp,.future-wx-detail { font-size: 10px; }
 }

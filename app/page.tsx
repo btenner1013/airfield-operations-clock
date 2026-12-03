@@ -660,7 +660,7 @@ export default function Home() {
     category:flightCat.cat,
     wind:!currentPresentation.simulated&&isCurrentObservedWind(effectiveWind,now.toISOString())?effectiveWind:null,
     available:!currentPresentation.simulated&&(metarState==="CURRENT"||sceneWeather!==weather)&&currentPresentation.condition!=="neutral"
-  });
+  }, weather.tafFetchStatus==="OK"&&feed!=="OFFLINE"?[weather.wxPrimaryAlert,weather.wxSecondaryAlert]:[]);
   const flybyAllowed = isFlybyWeatherAllowed(weather, flightCat);
   useEffect(()=>{ flybyAllowedRef.current = flybyAllowed; },[flybyAllowed]);
   const moonInfo = useMemo(() => resolveMoonPreview(getMoonPhase(now), debugMoon), [now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), debugMoon]);

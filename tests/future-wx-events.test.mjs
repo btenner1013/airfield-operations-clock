@@ -16,7 +16,8 @@ test('approved KMEM example keeps showers, gusty showers and conditional thunder
   assert.deepEqual(rows.map(r=>r.label),['LIGHT RAIN SHOWERS','LIGHT RAIN SHOWERS','PSBL TSTMS WITH RAIN']);
   assert.deepEqual(rows.map(r=>r.codes),[['-SHRA'],['-SHRA'],['TSRA']]);
   assert.equal(rows[1].windIcon,false);
-  assert.match(rows[1].detail,/170 @ 14 G22 kts.*CIG 3,000 FT/);
+  assert.equal(rows[1].windLabel,'170 @ 14 G22 kts');
+  assert.match(rows[1].detail,/CIG 3,000 FT/);
   assert.equal(rows[2].stamp,'04 DEC 00:00z–06:00z');
   assert.equal(rows[2].tone,'amber');
   assert.match(rows[2].detail,/PROB30/);
@@ -26,7 +27,7 @@ test('an explicit dry FM never inherits the rain icon',()=>{
  assert.equal(rows.length,2);
  assert.deepEqual(rows[1].codes,[]);
  assert.equal(rows[1].stamp,'17:30z');
- assert.match(rows[1].detail,/240 @ 18 G32 kts/);
+ assert.equal(rows[1].windLabel,'240 @ 18 G32 kts');
 });
 test('a wind-only change in VFR gets a wind icon',()=>{
  const [row]=talk(base+' FM031730 24018G32KT P6SM SKC').rows;
@@ -90,6 +91,34 @@ test('a forecast IFR ceiling remains visible when the window is open but observe
 test('wind uses padded speed, normal direction text, and a separated capital gust separator and kts',()=>{
  const synthetic=base+' FM031730 04009G23KT P6SM SKC FM032030 VRB12G35KT P6SM SKC';
  const {rows}=talk(synthetic);
- assert.equal(rows[0].detail.split(' · ')[0],'040 @ 09 G23 kts');
- assert.equal(rows[1].detail.split(' · ')[0],'VRB @ 12 G35 kts');
+ assert.equal(rows[0].windLabel,'040 @ 09 G23 kts');
+ assert.equal(rows[1].windLabel,'VRB @ 12 G35 kts');
+});
+
+const newer='16005KT P6SM BKN250 FM031500 15010KT P6SM SCT040 BKN100 FM032000 14010KT 5SM -SHRA SCT015 OVC035 PROB30 0320/0402 3SM TSRA BR OVC015CB FM040200 14014G22KT 4SM -SHRA BR OVC009 WS020/16040KT FM040600 17015G24KT 4SM -SHRA BR OVC005 WS020/18050KT PROB30 0406/0412 2SM TSRA BR OVC005CB';
+const sharedStorm={severity:'forecast',sources:['TAF'],code:'TSRA',tafGroupType:'PROB30',tafStartIso:'2026-12-03T20:00:00Z',tafEndIso:'2026-12-04T02:00:00Z'};
+const fromBoard=(taf,alerts,instant='2026-12-03T07:00:00Z')=>buildFutureWxEvents(parseStructuredTaf(taf,new Date(instant)),Date.parse(instant),{available:true,codes:[]},alerts);
+test('matching Board alert reserves a slot and preserves prevailing showers at the same time',()=>{
+ const rows=fromBoard('TAF KMEM 030532Z 0306/0412 '+newer,[sharedStorm]).rows;
+ assert.deepEqual(rows.slice(0,2).map(r=>r.label),['LIGHT RAIN SHOWERS','PSBL TSTMS WITH RAIN']);
+ assert.equal(rows[0].start,rows[1].start);
+ assert.equal(rows[1].stamp,'03 DEC 20:00z–04 DEC 02:00z');
+ assert.match(rows[1].detail,/PROB30 · MIST/);
+ assert.equal(rows[1].tone,'amber');
+ assert.equal(rows[1].boardTop,true);
+ assert.equal(rows[0].windLabel,'140 @ 10 kts');
+ assert.equal(rows[0].windSignificant,false);
+ assert.equal(rows[1].windLabel,'PREV WIND 140 @ 10 kts');
+ assert.equal(rows.length,3);
+});
+test('an observed or mismatched Board alert cannot replace a verified forecast row',()=>{
+ const taf='TAF KMEM 030532Z 0306/0412 '+newer;
+ for(const wrong of [{...sharedStorm,sources:['ATIS']},{...sharedStorm,tafEndIso:'2026-12-04T01:00:00Z'},{...sharedStorm,tafGroupType:'PROB40'}]){
+   assert.ok(fromBoard(taf,[wrong]).rows.every(r=>!r.boardTop));
+ }
+});
+test('conditional wind is separate from the prevailing wind and variable windows are not frozen',()=>{
+ const taf='TAF KMEM 030532Z 0306/0412 16005KT P6SM BKN250 PROB30 0318/0322 3SM TSRA BKN015CB FM032000 22012KT P6SM SCT030';
+ assert.equal(fromBoard(taf,[]).rows.find(r=>r.conditional).windLabel,'PREV WIND VARIES');
+ assert.equal(fromBoard(taf.replace('3SM TSRA','23020G32KT 3SM TSRA'),[]).rows.find(r=>r.conditional).windLabel,'230 @ 20 G32 kts');
 });
