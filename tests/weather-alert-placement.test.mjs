@@ -5,7 +5,7 @@ const now=Date.parse('2026-11-03T23:55:00Z');
 const rain={displayText:'🌧️ RA METAR',code:'RA',sources:['METAR'],displayTone:'blue',pulse:false,flash:false};
 const future={displayText:'⛈️ -TSRA PSBL 04 NOV 00-04Z',code:'-TSRA',sources:['TAF'],severity:'forecast',tafStartIso:'2026-11-04T00:00:00Z',displayTone:'yellow',pulse:true,flash:false};
 const legacy={text:'🌧️ RA METAR → ⛈️ -TSRA PSBL 04 NOV 00-04Z',tone:'blue',pulse:false,flash:false,visible:true};
-const context={metarObservedAt:'2026-11-03T23:53:00Z',metarStatus:'OK',atisObservedAt:'2026-11-03T23:45:00Z',atisStatus:'OK'};
+const context={metarObservedAt:'2026-11-03T23:53:00Z',metarStatus:'OK',atisObservedAt:'2026-11-03T23:45:00Z',atisStatus:'OK',atisSourceIsCurrent:true};
 const routed=(a=rain,b=future,l=legacy,c=context,n=now)=>resolve(a,b,l,c,n);
 
 test('current plus future separate without changing either source-selected presentation',()=>{
@@ -104,13 +104,13 @@ test("Current weather uses plain precipitation names while forecasts retain Zulu
  const r=routed(atis,null,{text:atis.displayText});
  assert.equal(r.current.length,1);assert.equal(r.future.length,0);
  assert.equal(r.current[0].observationSource,"ATIS");
- assert.equal(r.current[0].presentationText,"LIGHT RAIN");
+ assert.equal(r.current[0].presentationText,"LIGHT RAIN NOW");
  const metar=routed({...rain,forecastTiming:"TEMPO 22–24Z"},null,{text:rain.displayText}).current[0];
- assert.equal(metar.observationSource,"METAR");assert.equal(metar.presentationText,"RAIN");
+ assert.equal(metar.observationSource,"METAR");assert.equal(metar.presentationText,"RAIN NOW");
  const possible=routed({...future,tafWindow:"04 NOV 00-04Z"},null,{text:future.displayText}).future[0];
  assert.equal(possible.observationSource,null);assert.equal(possible.presentationText,"PSBL -TSRA 04 NOV 00–04Z");
  const heavy=routed({...rain,code:"+RA",displayText:"🌧️ +RA METAR"},null,{text:"🌧️ +RA METAR"}).current[0];
- assert.equal(heavy.presentationText,"HEAVY RAIN");
+ assert.equal(heavy.presentationText,"HEAVY RAIN NOW");
  const stale=routed(atis,null,{text:atis.displayText},{...context,retained:true}).current[0];
  assert.equal(stale.observationSource,"ATIS");assert.equal(stale.presentationText,"LIGHT RAIN");
 });
@@ -119,7 +119,19 @@ test("non-rain phenomena use the supplied plain label without repeating dual-sou
  const metar={...rain,code:"BR",displayText:"🌫️ BR METAR",label:"MIST / MIST",forecastTiming:"through 04 NOV 1000Z"};
  const r=routed(metar,null,{text:metar.displayText}).current[0];
  assert.equal(r.observationSource,"METAR");
- assert.equal(r.presentationText,"MIST");
+ assert.equal(r.presentationText,"MIST NOW");
  const ash={...rain,code:"VA/TSRA",displayText:"🌋 VA / TSRA METAR",label:"VOLCANIC ASH / THUNDERSTORM RAIN"};
- assert.equal(routed(ash,null,{text:ash.displayText}).current[0].presentationText,"VOLCANIC ASH / THUNDERSTORM RAIN");
+ assert.equal(routed(ash,null,{text:ash.displayText}).current[0].presentationText,"VOLCANIC ASH / THUNDERSTORM RAIN NOW");
+});
+
+
+test("NOW requires a fresh structured on-field report, not vicinity, stale, or legacy weather", () => {
+ const atis={...rain,sources:["ATIS"],displayText:"RA ATIS"};
+ for(const c of [{...context,atisSourceIsCurrent:false},{...context,atisObservedAt:"2026-11-03T22:45:00Z"},
+   {...context,atisObservedAt:null},{...context,atisStatus:"USED_LAST_GOOD"}]){
+   assert.equal(routed(atis,null,{text:atis.displayText},c).current[0].presentationText,"RAIN");
+ }
+ const showers={...atis,code:"VCSH",label:"SHOWERS VICINITY",displayText:"VCSH ATIS"};
+ assert.equal(routed(showers,null,{text:showers.displayText}).current[0].presentationText,"SHOWERS VICINITY");
+ assert.doesNotMatch(routed(null,null,{text:"FOG ATIS"}).current[0].presentationText,/ NOW/);
 });

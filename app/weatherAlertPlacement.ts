@@ -3,6 +3,7 @@ import { resolveWxAlertDisplay, type WxAlertDisplay, type WxAlertDisplayInput } 
 export type WeatherAlertScope = "current" | "forecast" | "unverified";
 export type WeatherAlertSourceContext = {
   retained?: boolean;
+  atisSourceIsCurrent?: boolean;
   metarObservedAt?: string | null; atisObservedAt?: string | null;
   metarStatus?: string | null; atisStatus?: string | null;
 };
@@ -55,7 +56,7 @@ const currentPrecipLabels: Record<string, string> = {
 };
 
 function boardAlertText(alert: Record<string, unknown>, display: WxAlertDisplay, scope: WeatherAlertScope,
-  obs: Pick<PlacedWeatherAlert, "sourceTime" | "stale" | "observationSource">): string {
+  obs: Pick<PlacedWeatherAlert, "sourceTime" | "stale" | "observationSource">, context: WeatherAlertSourceContext, nowMs: number): string {
   const body = display.text.replace(/\bTAF\b/gi, "").replace(/\s+/g, " ").trim().toUpperCase();
   const code = text(alert.code).toUpperCase();
   if (scope === "forecast") {
@@ -66,8 +67,14 @@ function boardAlertText(alert: Record<string, unknown>, display: WxAlertDisplay,
   const observedCode = /^[+-]?[A-Z]{2,8}(?:\/[+-]?[A-Z]{2,8})*$/.test(code) ? code.replace(/\//g, " / ") : "";
   const trimmed = observedCode || body.replace(/\s+(?:ATIS|METAR|SPECI)\s*$/, "");
   const named = observedCode ? [...new Set(text(alert.label).toUpperCase().split(/\s+\/\s+/).map(value => value.trim()).filter(Boolean))].join(" / ") : "";
-  if (named) return named;
-  return Object.hasOwn(currentPrecipLabels, code) ? currentPrecipLabels[code] : trimmed.replace(/\bNOW\b/g, "").trim();
+  const label = named || (Object.hasOwn(currentPrecipLabels, code) ? currentPrecipLabels[code] : trimmed.replace(/\bNOW\b/g, "").trim());
+  const isAtis = obs.observationSource === "ATIS";
+  const status = isAtis ? context.atisStatus : context.metarStatus;
+  const elapsed = obs.sourceTime ? (nowMs - Date.parse(obs.sourceTime)) / 60000 : NaN;
+  const onField = observedCode && code.split("/").every(token => !/^[-+]?(?:VC|RE|LLWS)/.test(token));
+  const now = onField && label && !obs.stale && text(status).toUpperCase() === "OK"
+    && (!isAtis || context.atisSourceIsCurrent === true) && elapsed >= -5 && elapsed < (isAtis ? 60 : 75);
+  return now && !/\bNOW\b/.test(label) ? `${label} NOW` : label;
 }
 
 /** Move already-selected Ops hazards; do not recalculate severity, source priority, or TAF windows.
@@ -83,8 +90,9 @@ export function resolveWeatherAlertPlacement(primary: unknown, secondary: unknow
     if (display.severity === "none") return;
     const scope = weatherAlertScope(value, display.text);
     const alert = record(value);
-    const observed = observation(alert, display, scope, record(context), nowMs);
-    selected.push({ ...display, scope, ...observed, presentationText: boardAlertText(alert, display, scope, observed) });
+    const sourceContext = record(context);
+    const observed = observation(alert, display, scope, sourceContext, nowMs);
+    selected.push({ ...display, scope, ...observed, presentationText: boardAlertText(alert, display, scope, observed, sourceContext, nowMs) });
   };
   for (const value of [primary, secondary]) {
     const alert = record(value), message = text(alert.displayText) || text(alert.text);
