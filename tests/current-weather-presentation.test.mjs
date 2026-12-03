@@ -48,6 +48,21 @@ test("live labels and modifiers remain exactly supplied, including unavailable d
   assert.deepEqual(missing.codes,[]);
 });
 
+test("NOW identifies only a fresh on-field observation, not clouds or outlooks",()=>{
+  const build=(text,sourceKind,observationCurrent=true,simulated=false)=>{
+    const operationalWeather=resolveOperationalWeather({text,sourceKind});
+    return currentWeatherPresentation({...base,simulated,observationCurrent,operationalWeather,condition:operationalWeather.condition,
+      description:operationalWeather.label,phenomena:operationalWeather.codes});
+  };
+  assert.equal(build("RA BKN020","METAR").label,"RAIN NOW");
+  assert.equal(build("-SN OVC018","ATIS").label,"LIGHT SNOW NOW");
+  assert.equal(build("FG VV002","METAR").label,"FOG NOW");
+  assert.equal(build("-RA BR BKN020","METAR").label,"LIGHT RAIN NOW");
+  assert.equal(build("-RA BR BKN020","METAR").secondaryLabel,"MIST");
+  for(const display of [build("VCSH BKN020","METAR"), build("OVC020","METAR"),build("RA","METAR",false),
+    build("RA","TAF_BASE"),build("RA","MODEL"),build("RA","METAR",true,true)]) assert.doesNotMatch(display.label,/ NOW$/);
+});
+
 test("current page and both icon sites use source-specific presentation",()=>{
   const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
   assert.doesNotMatch(page,/displayTheme\.replace/);

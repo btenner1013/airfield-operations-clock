@@ -16,18 +16,26 @@ export function currentWeatherPresentation(input: {
   description: string;
   operationalWeather: OperationalWeather | null;
   simulated: boolean;
+  observationCurrent?: boolean;
   phenomena: string[];
   coverage: CloudCoverage;
   ceiling: number | null;
   visibility: number | null;
 }): CurrentWeatherPresentation {
-  if (!input.simulated) return {
-    condition: input.condition,
-    label: input.description,
-    secondaryLabel: input.operationalWeather?.secondaryLabel ?? null,
-    codes: input.operationalWeather?.codes ?? input.phenomena,
-    simulated: false,
-  };
+  if (!input.simulated) {
+    const observed = input.operationalWeather;
+    const onFieldNow = input.observationCurrent && observed?.code && !observed.vicinity
+      && (observed.sourceKind === "METAR" || observed.sourceKind === "ATIS")
+      && observed.category !== "unknown" && input.condition !== "neutral"
+      && input.description === observed.label;
+    return {
+      condition: input.condition,
+      label: onFieldNow ? `${input.description} NOW` : input.description,
+      secondaryLabel: observed?.secondaryLabel ?? null,
+      codes: observed?.codes ?? input.phenomena,
+      simulated: false,
+    };
+  }
   const resolved = resolveOperationalWeather({
     codes: input.phenomena,
     cloudCoverage: input.coverage,

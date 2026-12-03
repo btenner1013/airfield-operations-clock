@@ -501,6 +501,7 @@ export default function Home() {
   const currentPresentation=currentWeatherPresentation({
     condition:sceneWeather!==weather ? sceneWeather.condition : metarState === "UNAVAILABLE" ? "neutral" : weather.condition,description:sceneWeather!==weather ? sceneWeather.description : metarState === "UNAVAILABLE" ? "OBSERVATION UNAVAILABLE" : weather.description,operationalWeather:sceneWeather.operationalWeather,
     simulated:Boolean((debug && !(["night","sunrise","sunset"] as Theme[]).includes(debug)) || debugPhenomena !== null || debugCloud !== null || debugCloudBase !== null || debugVisibility !== null || debugIntensity !== null),
+    observationCurrent: sceneWeather!==weather || (metarState==="CURRENT" && weather.metarFetchStatus==="OK" && weather.feedStatus!=="OFFLINE" && weather.requestStatus!=="ERROR"),
     phenomena:effPhenomena,coverage:effCoverage,ceiling:effBase,visibility:effVisibility,
   });
   const retainedTemperature=!currentPresentation.simulated&&clock.source!=="PREVIEW"?validateReportedTemperature(weather.lastReportedTemperature,now.getTime()):null;
