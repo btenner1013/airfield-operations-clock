@@ -45,12 +45,19 @@ test("on-field rain gains contrast without raising particle density or brighteni
     const light=fx(["-RA"],options), rain=fx(["RA"],options), heavy=fx(["+RA"],options);
     const vicinity=fx(["VCSH"],options);
     assert.ok(light.count<rain.count&&rain.count<heavy.count);
-    assert.ok(light.len>=37&&light.thick>=1.9&&light.alpha>=.7);
+    assert.deepEqual([light.len,light.thick],[44,1.9]);
+    assert.equal(light.alpha,options.night?.8*.88:.8);
+    const showers=fx(["-SHRA"],options), thunderRain=fx(["-TSRA"],options);
+    for(const local of [showers,thunderRain]){
+      assert.deepEqual([local.len,local.thick,local.alpha],[light.len,light.thick,light.alpha]);
+    }
     assert.ok(vicinity.count<light.count&&vicinity.len<light.len&&vicinity.thick<light.thick&&vicinity.alpha<light.alpha);
   }
   assert.equal(fx(["RA"]).count,225);
   assert.equal(fx(["-RA"]).count,113);
-  assert.equal(fx(["VCSH"]).len,29);
+  const vicinity=fx(["VCSH"]), freezing=fx(["FZRA"]);
+  assert.deepEqual([vicinity.len,vicinity.thick,vicinity.alpha],[29,1.35,.6*.58]);
+  assert.deepEqual([freezing.len,freezing.thick,freezing.alpha],[37,1.9,.8]);
 });
 
 test("pane profiles distinguish drizzle, rain, freezing and vicinity liquid",()=>{

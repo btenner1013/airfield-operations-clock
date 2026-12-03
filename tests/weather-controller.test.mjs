@@ -85,16 +85,29 @@ test("liquid styling preserves night and per-class vicinity opacity reductions",
   const local = effects(["SHRA"]);
   const nearby = effects(["VCSH"]);
   const nearbyNight = effects(["VCSH"], { night: true });
-  close(nearby.spec.alpha, local.spec.alpha * .58);
-  close(nearbyNight.spec.alpha, local.spec.alpha * .58 * .88);
+  close(nearby.spec.alpha, .65 * .58);
+  close(nearbyNight.spec.alpha, .65 * .58 * .88);
   // A local primary must not erase the vicinity status of its secondary rain.
   const mixed = effects(["SN", "VCSHRA"]);
   assert.equal(mixed.fx.vicinity, false);
   assert.equal(mixed.spec.secondary.type, "rain");
-  close(mixed.spec.secondary.alpha, local.spec.alpha * .58);
+  close(mixed.spec.secondary.alpha, .65 * .58);
   const localRain = effects(["VCSN", "RA"]);
   assert.equal(localRain.spec.secondary.type, "rain");
   close(localRain.spec.secondary.alpha, local.spec.alpha);
+});
+
+test("live canvas receives more visible on-field rain, not heavier or faster weather", () => {
+  for (const [token, count, width, alpha] of [["-RA",113,1.3,.64],["-SHRA",113,1.3,.64],["RA",225,1.3,.76],["+TSRA",365,1.55,.91]]) {
+    const { spec } = effects([token]);
+    assert.deepEqual([spec.count,spec.len,spec.thick,spec.alpha,spec.speed],[count,44,width,alpha,1120]);
+  }
+  for (const [token, length, width, alpha] of [["VCSH",29,1,.65*.58],["FZRA",37,1,.65],["DZ",10,.7,.38]]) {
+    const { spec } = effects([token]);
+    assert.deepEqual([spec.len,spec.thick,spec.alpha],[length,width,alpha]);
+  }
+  const reduced = effects(["-SHRA"], {reduced:true}).spec;
+  assert.deepEqual([reduced.count,reduced.burst,reduced.reduced],[47,false,true]);
 });
 
 test("explicit visual overrides do not change normalized observation input", () => {

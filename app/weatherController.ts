@@ -53,9 +53,13 @@ export function buildWeatherEffects(input: WeatherEffectInput) {
       if (cls.shape === "streak") {
         const drizzle = cls.type.includes("drizzle");
         const vicinity = cls === spec ? fx.precipVicinity ?? fx.vicinity : fx.secondaryPrecipVicinity ?? fx.vicinity;
-        cls.alpha = (drizzle ? .38 : fx.intensity === "heavy" ? .85 : fx.intensity === "moderate" ? .65 : .52)
+        // These are the final stroke settings consumed by the live canvas.
+        // Keep vicinity precipitation and other streak families unchanged.
+        const localRain = cls.type === "rain" && !vicinity;
+        const heavy = fx.intensity === "heavy", moderate = fx.intensity === "moderate";
+        cls.alpha = (drizzle ? .38 : heavy ? (localRain ? .91 : .85) : moderate ? (localRain ? .76 : .65) : (localRain ? .64 : .52))
           * (input.night ? .88 : 1) * (vicinity ? .58 : 1);
-        cls.thick = drizzle ? .7 : fx.intensity === "heavy" ? 1.3 : 1;
+        cls.thick = drizzle ? .7 : heavy ? (localRain ? 1.55 : 1.3) : (localRain ? 1.30 : 1);
         cls.burst = fx.shower && !input.reduced;
       }
     }
