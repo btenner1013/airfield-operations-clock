@@ -4,11 +4,20 @@ import { getFlightCategory } from "./currentSky.ts";
 import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } from "./forecastWind.ts";
 
 export type FutureWxTone = "blue"|"amber"|"red"|"magenta"|"green"|"neutral";
-export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; priority:number; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean };
+type RestrictiveCategory = "MVFR"|"IFR"|"LIFR";
+type RestrictiveMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory };
+export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; priority:number; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; metrics?:RestrictiveMetric[] };
 const hour=3600000;
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
-const quality=(w:OperationalWeather)=>getFlightCategory(w.visibilitySm,w.ceilingFt,w.skyCoverage).cat;
+const visMatch=(raw:string)=>raw.match(/(?:^|\s)([PM]?)(?:(\d+)\s+)?(\d+)(?:\/(\d+))?SM(?=\s|[=.,;]|$)/);
+const visForCategory=(raw:string,vis:number|null)=>{
+  if(vis===null)return null;
+  const bound=visMatch(raw)?.[1];
+  return Math.max(0,vis+(bound==="M"?-1e-6:bound==="P"?1e-6:0));
+};
+const quality=(w:OperationalWeather,raw="")=>getFlightCategory(visForCategory(raw,w.visibilitySm),w.ceilingFt,w.skyCoverage).cat;
+const restrictive=(cat:string):cat is RestrictiveCategory=>cat==="MVFR"||cat==="IFR"||cat==="LIFR";
 const rank={VFR:0,MVFR:1,IFR:2,LIFR:3,UNAVAILABLE:-1} as const;
 const toDay=(d:Date)=>d.toISOString().slice(0,10);
 const showDate=(d:Date)=>new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",timeZone:"UTC"}).format(d).toUpperCase();
@@ -40,12 +49,20 @@ export function futureWxLabel(codes:string[]) {
     .replace(/\bAND\b/g,"&").replace(/ · /g," & ");
 }
 const reportVis=(raw:string,num:number)=>{
-  const fraction=raw.match(/(?:^|\s)([PM]?)(?:(\d+)\s+)?(\d+)(?:\/(\d+))?SM(?=\s|[=.,;]|$)/);
+  const fraction=visMatch(raw);
   if(!fraction)return String(+num.toFixed(2));
   const [,ineq,whole,numer,denom]=fraction;
   const glyph=denom?({"1/4":"¼","1/2":"½","3/4":"¾"}[numer+"/"+denom]??numer+"/"+denom):numer;
   return (ineq==="M"?"<":ineq==="P"?">":"")+(whole?whole+" ":"")+glyph;
 };
+export function futureWxRestrictiveMetrics(raw:string,vis:number|null,ceiling:number|null):RestrictiveMetric[] {
+  const items:RestrictiveMetric[]=[];
+  const visCat=getFlightCategory(visForCategory(raw,vis),null,"CLR").cat;
+  const cigCat=getFlightCategory(10,ceiling,ceiling===null?"CLR":"BKN").cat;
+  if(vis!==null&&restrictive(visCat))items.push({kind:"VIS",text:"VIS "+reportVis(raw,vis)+" SM",category:visCat});
+  if(ceiling!==null&&restrictive(cigCat))items.push({kind:"CIG",text:"CIG "+ceiling.toLocaleString("en-US")+" FT",category:cigCat});
+  return items;
+}
 const llws=(raw:string)=>/(?:^|\s)WS\d{3}\/\d{5,6}KT(?=\s|[=.,;]|$)/.test(raw);
 type Output={rows:FutureWxEvent[];empty:string|null};
 type Observation = { codes:string[]; available:boolean; category?:ReturnType<typeof quality>; wind?:ParsedForecastWind|null };
@@ -79,7 +96,8 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const codes=overlay&&!p.weather.codes.length&&!/\bNSW\b/.test(p.raw)?prior?.codes??[]:p.weather.codes;
     // Use base values only where a conditional group omitted them. FM is a full replacement.
     const vis=overlay?w.visibilitySm??prior?.visibilitySm??null:w.visibilitySm;
-    const category=quality({...w,visibilitySm:vis}), prevCat=prior?quality(prior):"UNAVAILABLE";
+    const rawVis=overlay&&p.weather.visibilitySm===null?base?.raw??"":p.raw;
+    const category=quality({...w,visibilitySm:vis},rawVis), prevCat=prior?quality(prior,base?.raw):"UNAVAILABLE";
     const wind=overlay?parseForecastWindToken(p.raw):windAt(Math.max(start,now));
     const windChange=windChanged(windAt(overlay?Math.max(start,now):start-1),wind);
     const lowShear=llws(p.raw), prevShear=llws(base?.raw??"");
@@ -133,12 +151,12 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const windLabel=wind?windText(wind):prevailingText;
     if(lowShear&&codes.length)detail.push("LOW-LEVEL WIND SHEAR");
     if(category!=="UNAVAILABLE"&&category!=="VFR"&&category!==label)detail.push(category);
-    if(vis!==null&&(vis<=6||recovery||visDrop))detail.push("VIS "+reportVis(overlay&&p.weather.visibilitySm===null?base?.raw??"":p.raw,vis)+" SM");
-    if(w.ceilingFt!==null&&(w.ceilingFt<=3000||recovery))detail.push("CIG "+w.ceilingFt.toLocaleString("en-US")+" FT");
+    const metrics=futureWxRestrictiveMetrics(rawVis,vis,w.ceilingFt);
+    detail.push(...metrics.map(metric=>metric.text));
     rows.push({id:p.id,start,stamp:futureWxTime(start,now,overlay||active?end:undefined),
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
       theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:!codes.length&&displayWindChange&&!lowShear&&!ceilingDrop&&!categoryChange,
-      conditional:overlay,boardTop:boardMatch,windLabel,windSignificant:displayWindChange||(wind?.gustKt??0)>=40,
+      conditional:overlay,boardTop:boardMatch,metrics,windLabel,windSignificant:displayWindChange||(wind?.gustKt??0)>=40,
       priority:high?100:category==="LIFR"?90:category==="IFR"?80:overlay?60:50});
   }
   // Keep warnings from being buried by filler, but render selected blocks chronologically.
@@ -149,7 +167,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const chosen=[...pinned,...choices.slice(0,3-pinned.length)].sort((a,b)=>a.start-b.start||Number(!!a.conditional)-Number(!!b.conditional));
   if(chosen.length)return {rows:chosen,empty:null};
   const remaining=prevailing.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon);
-  if(now>=validStart&&remaining.length&&remaining.every(p=>quality(p.weather)==="VFR")&&
+  if(now>=validStart&&remaining.length&&remaining.every(p=>quality(p.weather,p.raw)==="VFR")&&
     timeline.overlays.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon).every(p=>!p.weather.codes.length&&!llws(p.raw)&&
       (p.weather.visibilitySm===null||p.weather.visibilitySm>5)&&
       (!p.weather.ceilingCoverage||p.weather.ceilingFt!==null&&p.weather.ceilingFt>3000))) {

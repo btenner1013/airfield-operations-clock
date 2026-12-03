@@ -30,3 +30,9 @@
   .future-wx-copy strong { font-size: 12px; }
   .future-wx-stamp,.future-wx-detail { font-size: 10px; }
 }
+
+/* A value earns color independently, not from the card’s hazard or worse metric. */
+.future-wx-metric { font-weight: 800; white-space: nowrap; }
+.future-wx-metric[data-category="MVFR"] { color: #73caff; }
+.future-wx-metric[data-category="IFR"] { color: #ff938d; }
+.future-wx-metric[data-category="LIFR"] { color: #ff9dd9; }

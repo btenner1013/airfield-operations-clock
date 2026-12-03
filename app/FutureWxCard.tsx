@@ -19,7 +19,11 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
           <strong>{r.label}</strong>
           {(r.windLabel||r.detail)&&<span className="future-wx-detail">
             {r.windLabel&&<span className="future-wx-surface-wind" data-significant={r.windSignificant}>{r.windLabel}</span>}
-            {r.windLabel&&r.detail&&" · "}{r.detail}
+            {r.windLabel&&r.detail&&" · "}{r.detail.split(" · ").map((part,index)=>{
+              const metric=r.metrics?.find(m=>m.text===part);
+              return <span key={index}>{index>0&&" · "}{metric?<span className="future-wx-metric" data-metric={metric.kind}
+                data-category={metric.category} title={metric.category}>{part}</span>:part}</span>;
+            })}
           </span>}
         </div>
       </div>)}
