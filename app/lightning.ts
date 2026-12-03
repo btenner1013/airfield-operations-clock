@@ -131,11 +131,15 @@ export type LightningSchedulerOptions={
 export type LightningScheduler={start:()=>void;stop:()=>void;pendingCount:()=>number;isStopped:()=>boolean};
 
 export function lightningQuietRange(level:LightningLevel, frequency:LightningFrequency=null):[number,number] {
-  let range:[number,number] = level==="distant"?[20000,45000]:level==="vicinity"?[10000,25000]:level==="station"?[5000,12000]:level==="severe"?[3000,7000]:[0,0];
+  let range:[number,number] = level==="distant"?[20000,45000]:level==="vicinity"?[10000,25000]:level==="station"?[3000,7000]:level==="severe"?[2000,4500]:[0,0];
   // Distant activity stays occasional visually, even when the report says FRQ/CONS.
   if(level==="distant") return range;
-  if(frequency==="frequent") return [Math.round(range[0]*0.45),Math.round(range[1]*0.45)];
-  if(frequency==="continuous") return [Math.round(range[0]*0.22),Math.round(range[1]*0.22)];
+  // Shorten time between clusters, not the spacing between flashes within a cluster.
+  const quietFloor=level==="station"||level==="severe"?1200:0;
+  if(frequency==="frequent"||frequency==="continuous") {
+    const factor=frequency==="frequent"?0.45:0.22;
+    return range.map(ms=>Math.max(quietFloor,Math.round(ms*factor))) as [number,number];
+  }
   return range;
 }
 
@@ -173,8 +177,8 @@ export function createLightningScheduler(report:LightningReport,options:Lightnin
     if(stopped||!visible()){emit(false);return;} cluster++;
     const doublePulse=options.flashTest||random()<(report.level==="distant"?.25:report.level==="vicinity"?.52:report.level==="station"?.68:.85);
     const boltEligible=report.level==="station"||report.level==="severe";
-    const bolt=boltEligible&&(options.flashTest||random()<(report.level==="severe"?.82:.55));
-    const firstDuration=options.flashTest?115:90+Math.round(random()*65);
+    const bolt=boltEligible&&(options.flashTest||random()<(report.level==="severe"?.98:.9));
+    const firstDuration=options.flashTest?115:(bolt?135:90)+Math.round(random()*65);
     const secondStart=options.flashTest?235:firstDuration+95+Math.round(random()*85);
     const secondDuration=options.flashTest?110:70+Math.round(random()*75);
     emit(true,1,bolt);later(()=>emit(true,0,false),firstDuration);

@@ -183,7 +183,7 @@ function makeBolt(random: () => number, level: AtmosphereSpec["lightningLevel"])
     }
     branches.push(path);
   }
-  return { trunk, branches, x, y: y + 0.07, radius: near ? 0.3 + random() * 0.12 : 0.22, energy: 0.65 + random() * 0.35 };
+  return { trunk, branches, x, y: y + 0.07, radius: near ? 0.3 + random() * 0.12 : 0.22, energy: near ? 0.86 + random() * 0.14 : 0.65 + random() * 0.35 };
 }
 
 /** Draw a seamless tile larger than the viewport, never a grid of repeated cloud blobs. */
@@ -382,11 +382,11 @@ export function createAtmosphereRenderer(): {
     trace(bolt.trunk);
     ctx.globalAlpha = strength;
     ctx.strokeStyle = "#eef4ff";
-    ctx.lineWidth = 3.075 * scale;
+    ctx.lineWidth = 4.35 * scale;
     trace(bolt.trunk);
     for (let i = 0; i < Math.min(bolt.branches.length, low ? 2 : 4); i++) {
       ctx.globalAlpha = strength * (0.72 - i * 0.075);
-      ctx.lineWidth = (1.3 - i * 0.13) * 1.5 * scale;
+      ctx.lineWidth = (1.3 - i * 0.13) * 1.8 * scale;
       trace(bolt.branches[i]);
     }
   }
@@ -445,6 +445,7 @@ export function createAtmosphereRenderer(): {
       const lightTarget = canFlash && lightning.pulse > 0 ? (lightning.pulse === 1 ? 1 : 0.62) * (bolt?.energy ?? 1) : 0;
       // Keep distant flashes at the original, restrained strength and decay.
       const distant = spec.lightningLevel === "distant";
+      const onField = spec.lightningLevel === "station" || spec.lightningLevel === "severe";
       const decaySeconds = distant ? 0.065 : 0.115;
       lightEnergy = canFlash ? (lightTarget > lightEnergy ? lightTarget : lightEnergy * Math.exp(-step / decaySeconds)) : 0;
       ctx.save();
@@ -468,8 +469,8 @@ export function createAtmosphereRenderer(): {
         const glowScale = distant ? 1 : 1.28;
         const span = radius * glowScale;
         const halo = ctx.createRadialGradient(x, y, 0, x, y, span);
-        halo.addColorStop(0, `rgba(216,234,255,${lightEnergy * (distant ? 0.33 : 0.47)})`);
-        halo.addColorStop(0.36, `rgba(142,180,241,${lightEnergy * (distant ? 0.16 : 0.23)})`);
+        halo.addColorStop(0, `rgba(216,234,255,${lightEnergy * (distant ? 0.33 : onField ? 0.55 : 0.47)})`);
+        halo.addColorStop(0.36, `rgba(142,180,241,${lightEnergy * (distant ? 0.16 : onField ? 0.27 : 0.23)})`);
         halo.addColorStop(1, "rgba(97,142,212,0)");
         ctx.fillStyle = halo;
         ctx.fillRect(x - span, y - span, span * 2, span * 2);

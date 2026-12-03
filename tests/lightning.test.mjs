@@ -82,7 +82,7 @@ test("the live ops feed animates an observed field thunderstorm the same as a di
 });
 
 test("quiet ranges remain irregular, level-specific, and operationally restrained",()=>{
-  assert.deepEqual(lightningQuietRange("distant"),[20000,45000]);assert.deepEqual(lightningQuietRange("vicinity"),[10000,25000]);assert.deepEqual(lightningQuietRange("station"),[5000,12000]);assert.deepEqual(lightningQuietRange("severe"),[3000,7000]);
+  assert.deepEqual(lightningQuietRange("distant"),[20000,45000]);assert.deepEqual(lightningQuietRange("vicinity"),[10000,25000]);assert.deepEqual(lightningQuietRange("station"),[3000,7000]);assert.deepEqual(lightningQuietRange("severe"),[2000,4500]);
 });
 
 class FakeTimers {
@@ -126,7 +126,7 @@ test("one scheduler cancels hidden timers and restores only a future cluster",()
   scheduler.start();assert.equal(scheduler.pendingCount(),1);assert.equal(visibility.listeners.size,1);assert.equal(states.at(-1).pulse,0);
   visibility.visibilityState="hidden";visibility.fire();assert.equal(scheduler.pendingCount(),0);assert.equal(states.at(-1).active,false);
   visibility.visibilityState="visible";visibility.fire();assert.equal(scheduler.pendingCount(),1);assert.equal(states.at(-1).pulse,0);
-  timers.advance(4999);assert.equal(states.at(-1).pulse,0);timers.advance(1);assert.equal(states.at(-1).pulse,1);
+  timers.advance(2999);assert.equal(states.at(-1).pulse,0);timers.advance(1);assert.equal(states.at(-1).pulse,1);
   scheduler.stop();assert.equal(scheduler.pendingCount(),0);assert.equal(visibility.listeners.size,0);assert.equal(scheduler.isStopped(),true);
 });
 
@@ -183,4 +183,15 @@ test("even continuous severe animation keeps at most two pulse onsets in any sec
   assert.ok(events.length>20);
   for(const at of events)assert.ok(events.filter(t=>t>=at&&t<at+1000).length<=2);
   assert.equal(timers.tasks.size,0);
+});
+
+test("live field storms show a more reliable, longer first bolt without affecting VCTS",()=>{
+  for(const [body,delay,bolt] of [["TS BKN030CB",6200,true],["TSRA BKN030CB",6200,true],["+TSRA BKN015CB",4000,true],["VCTS SCT040CB",22000,false]]) {
+    const timers=new FakeTimers(),states=[];
+    const scheduler=createLightningScheduler(metar(body),{random:()=>.8,setTimer:timers.set,clearTimer:timers.clear,onState:s=>states.push(s)});
+    scheduler.start();timers.advance(delay-1);assert.equal(states.at(-1).pulse,0,body);
+    timers.advance(1);assert.equal(states.at(-1).pulse,1,body);assert.equal(states.at(-1).bolt,bolt,body);
+    timers.advance(bolt?186:141);assert.equal(states.at(-1).pulse,1,body);
+    timers.advance(1);assert.equal(states.at(-1).pulse,0,body);scheduler.stop();
+  }
 });

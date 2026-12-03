@@ -21,7 +21,7 @@
 .display[data-lightning-level="severe"][data-lightning-pulse="2"] .lightning-glow{opacity:.64}
 .display[data-lightning-level="severe"][data-lightning-pulse]:not([data-lightning-pulse="0"]) .lightning-horizon-glow{opacity:.68}
 .display[data-lightning-bolt="1"][data-lightning-level="vicinity"] .lightning-bolt-overlay{opacity:.48}
-.display[data-lightning-bolt="1"][data-lightning-level="station"] .lightning-bolt-overlay{opacity:.72}
+.display[data-lightning-bolt="1"][data-lightning-level="station"] .lightning-bolt-overlay{opacity:.9}
 .display[data-lightning-bolt="1"][data-lightning-level="severe"] .lightning-bolt-overlay{opacity:.96}
 
 .sky-base{transition:filter 160ms ease-out}
