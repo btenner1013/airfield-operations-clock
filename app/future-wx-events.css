@@ -41,3 +41,9 @@
 .future-wx-metric[data-category="LIFR"] { color: #ff9dd9; font-weight: 800; }
 
 .future-wx-category[data-category="VFR"] { color: #87dcb1; font-weight: 800; }
+
+/* Keep the approved glow steady and limited to the category word. */
+.future-wx-category {
+  text-shadow: 0 0 5px color-mix(in srgb,currentColor 66%,transparent),
+    0 0 11px color-mix(in srgb,currentColor 32%,transparent);
+}
