@@ -7,11 +7,14 @@ type Direction="ltr"|"rtl";
 type Aircraft={id:number;top:number;direction:Direction};
 type Sleigh={direction:Direction;top:number};
 const waitAfterPlane=950;
+const waitWithoutPlane=32000; // Give the regular 15–30 s aircraft slot first priority.
+const defaultTop=12.5; // Midpoint of the C-17’s 9–16% lane.
 const passDuration=10000; // Fits within the existing aircraft scheduler's minimum 15 s gap.
 const alternate=(direction:Direction):Direction=>direction==="ltr"?"rtl":"ltr";
 
 export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;enabled:boolean}) {
   const previous=useRef<Aircraft|null>(null);
+  const lastTop=useRef(defaultTop);
   const lastDirection=useRef<Direction|null>(null);
   const canvas=useRef<HTMLCanvasElement>(null);
   const [sleigh,setSleigh]=useState<Sleigh|null>(null);
@@ -21,20 +24,42 @@ export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;en
     previous.current=enabled?aircraft:null;
     if(!enabled||aircraft){
       setSleigh(null);
-      if(!enabled)lastDirection.current=null;
+      if(!enabled){
+        lastDirection.current=null;
+        lastTop.current=defaultTop;
+      }else if(aircraft){
+        lastTop.current=aircraft.top;
+      }
       return;
     }
-    if(!departed||document.hidden)return;
-    const queuedAt=performance.now();
-    const pending=window.setTimeout(()=>{
-      // A delayed background-tab timer must not start a pass at the end of the gap.
-      if(document.hidden||performance.now()-queuedAt>waitAfterPlane+1400)return;
-      const direction=alternate(lastDirection.current??departed.direction);
-      lastDirection.current=direction;
-      setSleigh({direction,top:departed.top});
-    },waitAfterPlane);
-    return ()=>window.clearTimeout(pending);
-  },[aircraft,enabled]);
+    if(sleigh)return;
+
+    let pending:number|undefined;
+    const cancel=()=>window.clearTimeout(pending);
+    const queue=(delay:number)=>{
+      cancel();
+      if(document.hidden)return;
+      const queuedAt=performance.now();
+      pending=window.setTimeout(()=>{
+        if(document.hidden)return;
+        // No catch-up flyby from a delayed background timer.
+        if(performance.now()-queuedAt>delay+1400){
+          queue(waitWithoutPlane);
+          return;
+        }
+        const direction=alternate(lastDirection.current??departed?.direction??"rtl");
+        lastDirection.current=direction;
+        setSleigh({direction,top:lastTop.current});
+      },delay);
+    };
+    const onVisibility=()=>queue(waitWithoutPlane);
+    queue(departed?waitAfterPlane:waitWithoutPlane);
+    document.addEventListener("visibilitychange",onVisibility);
+    return ()=>{
+      cancel();
+      document.removeEventListener("visibilitychange",onVisibility);
+    };
+  },[aircraft,enabled,sleigh]);
 
   useEffect(()=>{
     if(!enabled||aircraft||!sleigh)return;
