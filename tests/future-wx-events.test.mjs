@@ -84,7 +84,7 @@ test('wind shear is not mistaken for surface wind or buried by a routine sky cha
 
 test('a forecast IFR ceiling remains visible when the window is open but observed VFR persists',()=>{
  const result=talk(base+' FM030100 16006KT P6SM OVC008','2026-12-03T03:00Z',{available:true,codes:[],category:'VFR'});
- assert.equal(result.rows[0].label,'IFR');
+ assert.equal(result.rows[0].label,'IFR CEILING');
  assert.match(result.rows[0].detail,/CIG 800 FT/);
 });
 
@@ -163,4 +163,20 @@ test('the Dec 4 planning timeline retains overnight mist and the half-mile fog w
  assert.equal(fog.stamp,'05 DEC 09:00z–12:00z');
  assert.match(fog.detail,/VIS ½ SM/);
  assert.ok(rows.every(row=>!row.boardTop));
+});
+
+test('KMEM 16:17Z screenshot names the MVFR ceiling, not a generic weather change',()=>{
+ const n=now('2026-12-04T16:17Z');
+ const taf='TAF KMEM 041439Z 0415/0518 19006KT P6SM SCT008 BKN015 FM041600 22011G18KT P6SM SCT015 BKN025 FM042100 21010KT P6SM BKN040 FM050000 19005KT P6SM SCT040 BKN250 FM050600 19005KT 3SM BR SCT002 TEMPO 0509/0512 1/2SM FG VV002 FM051200 22003KT P6SM BKN015';
+ const rows=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,codes:[],category:'VFR'}).rows;
+ assert.deepEqual(rows.map(r=>r.label),['MVFR CEILING','MIST','FOG']);
+ assert.deepEqual(rows[0].metrics.map(m=>[m.text,m.category]),[['CIG 2,500 FT','MVFR'],['VIS >6 SM','VFR']]);
+ assert.equal(rows[0].stamp,'16:00z–21:00z');
+ assert.equal(rows[0].windLabel,'220 @ 11 G18 kts');
+ assert.equal(rows[0].windIcon,false);
+});
+test('unnamed restrictions identify only the metrics that drive the worst category',()=>{
+ assert.equal(talk(base+' FM031700 16006KT 2SM BKN020').rows[0].label,'IFR VISIBILITY');
+ assert.equal(talk(base+' FM031700 16006KT 4SM BKN020').rows[0].label,'MVFR CEILING & VISIBILITY');
+ assert.equal(talk('16006KT 10SM SKC FM031700 16006KT 6SM SKC').rows[0].label,'VISIBILITY CHANGE');
 });

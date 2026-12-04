@@ -126,12 +126,13 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const active=start<=now;
     const activeWindChange=active&&!overlay&&!!observed.wind&&windChanged(observed.wind,wind);
     const displayWindChange=active&&!overlay?activeWindChange:windChange;
+    const moreRestrictiveThanObserved=observed.available&&observed.category&&observed.category!=="UNAVAILABLE"
+      ? rank[category]>=1&&rank[category]>rank[observed.category] : rank[category]>=2;
     let include=overlay
       ? weatherChange||windChange||lowShear&&!prevShear||categoryChange&&rank[category]>rank[prevCat]||ceilingDrop||visDrop
       : active
         ? sigWeather&&!observedOngoing || lowShear ||
-          (observed.available&&observed.category&&observed.category!=="UNAVAILABLE"
-            ? rank[category]>=1&&rank[category]>rank[observed.category] : rank[category]>=2) || activeWindChange
+          moreRestrictiveThanObserved || activeWindChange
         : weatherChange&&!observedOngoing || windChange || lowShear&&!prevShear || categoryChange || ceilingDrop || visDrop;
     const groupMatches=!boardTop?.group||
       (/^PROB(30|40)/.test(boardTop.group)?boardTop.group.startsWith("PROB"+p.weather.probability):
@@ -150,7 +151,14 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const recovery=!overlay&&category==="VFR"&&categoryChange&&!sigWeather&&!lowShear;
     const high=codes.some(severe)||(wind?.gustKt??0)>=40||lowShear;
     const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"||displayWindChange?"amber":"neutral";
-    const label=codes.length?futureWxLabel(boardMatch?boardTop!.codes:codes):recovery?"VFR RETURNS":lowShear?"LOW-LEVEL WIND SHEAR":category!=="UNAVAILABLE"&&(categoryChange||ceilingDrop||visDrop)?category:displayWindChange?"WIND CHANGE":"WEATHER CHANGE";
+    const metrics=futureWxMetrics(rawVis,vis,w.ceilingFt,w.ceilingUnlimited);
+    const limitingMetrics=rank[category]>=1&&(categoryChange||ceilingDrop||visDrop||(active&&!overlay&&moreRestrictiveThanObserved))
+      ?metrics.filter(metric=>metric.category===category).map(metric=>metric.kind==="CIG"?"CEILING":"VISIBILITY"):[];
+    const restriction=limitingMetrics.length?category+" "+limitingMetrics.join(" & "):"";
+    const label=codes.length?futureWxLabel(boardMatch?boardTop!.codes:codes):recovery?"VFR RETURNS":
+      lowShear?"LOW-LEVEL WIND SHEAR":restriction||
+      (visDrop?"VISIBILITY CHANGE":ceilingDrop?"CEILING CHANGE":displayWindChange?"WIND CHANGE":"");
+    if(!label)continue;
     const detail:string[]=[];
     if(p.weather.probability!==null)detail.push("PROB"+p.weather.probability);
     if(p.weather.temporary)detail.push("TEMPO");
@@ -165,12 +173,11 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
         .every(period=>period.wind?.raw===firstPrev.raw)?"PREV WIND "+windText(firstPrev):"PREV WIND VARIES"):"";
     const windLabel=wind?windText(wind):prevailingText;
     if(lowShear&&codes.length)detail.push("LOW-LEVEL WIND SHEAR");
-    if(category!=="UNAVAILABLE"&&category!=="VFR"&&category!==label)detail.push(category);
-    const metrics=futureWxMetrics(rawVis,vis,w.ceilingFt,w.ceilingUnlimited);
+    if(rank[category]>=1&&label!==restriction)detail.push(category);
     detail.push(...metrics.map(metric=>metric.text));
     rows.push({id:p.id,start,stamp:futureWxTime(start,now,overlay||active?end:undefined),
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
-      theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:!codes.length&&displayWindChange&&!lowShear&&!ceilingDrop&&!categoryChange,
+      theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:label==="WIND CHANGE",
       conditional:overlay,boardTop:boardMatch,metrics,windLabel,windSignificant:displayWindChange||(wind?.gustKt??0)>=40,
       // A named phenomenon warrants a slot over an equally benign sky-only row.
       priority:high?100:category==="LIFR"?90:category==="IFR"?80:overlay||sigWeather?60:50});
