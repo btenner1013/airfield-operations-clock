@@ -99,7 +99,7 @@ const newer='16005KT P6SM BKN250 FM031500 15010KT P6SM SCT040 BKN100 FM032000 14
 const sharedStorm={severity:'forecast',sources:['TAF'],code:'TSRA',tafGroupType:'PROB30',tafStartIso:'2026-12-03T20:00:00Z',tafEndIso:'2026-12-04T02:00:00Z'};
 const fromBoard=(taf,alerts,instant='2026-12-03T07:00:00Z')=>buildFutureWxEvents(parseStructuredTaf(taf,new Date(instant)),Date.parse(instant),{available:true,codes:[]},alerts);
 test('matching Board alert reserves a slot and preserves prevailing showers at the same time',()=>{
- const rows=fromBoard('TAF KMEM 030532Z 0306/0412 '+newer,[sharedStorm]).rows;
+ const rows=fromBoard('TAF KMEM 030532Z 0306/0412 '+newer,[sharedStorm],'2026-12-03T14:00:00Z').rows;
  assert.deepEqual(rows.slice(0,2).map(r=>r.label),['LIGHT RAIN SHOWERS','PSBL TSTMS WITH RAIN']);
  assert.equal(rows[0].start,rows[1].start);
  assert.equal(rows[1].stamp,'03 DEC 20:00z–04 DEC 02:00z');
@@ -114,7 +114,7 @@ test('matching Board alert reserves a slot and preserves prevailing showers at t
 test('an observed or mismatched Board alert cannot replace a verified forecast row',()=>{
  const taf='TAF KMEM 030532Z 0306/0412 '+newer;
  for(const wrong of [{...sharedStorm,sources:['ATIS']},{...sharedStorm,tafEndIso:'2026-12-04T01:00:00Z'},{...sharedStorm,tafGroupType:'PROB40'}]){
-   assert.ok(fromBoard(taf,[wrong]).rows.every(r=>!r.boardTop));
+   assert.ok(fromBoard(taf,[wrong],'2026-12-03T14:00:00Z').rows.every(r=>!r.boardTop));
  }
 });
 test('conditional wind is separate from the prevailing wind and variable windows are not frozen',()=>{
@@ -145,4 +145,22 @@ test('forecast rows distinguish unlimited, unknown and varying ceiling',()=>{
  assert.match(talk('16006KT P6SM BKN080 FM031530 15010KT P6SM BKN090').rows[0].detail,/^CIG VARIES · VIS >6 SM$/);
  assert.match(talk(base+' FM031430 14008KT 1/2SM FG VV///').rows[0].detail,/CIG N\/A · VIS ½ SM/);
  assert.match(talk(base+' PROB30 0318/0322 3SM TSRA').rows[0].detail,/CIG UNL · VIS 3 SM/);
+});
+
+test('a distant Board hazard loses alert pinning but remains in the forecast',()=>{
+ const taf='TAF KMEM 030532Z 0306/0412 '+newer;
+ const rows=fromBoard(taf,[sharedStorm],'2026-12-03T13:59:59Z').rows;
+ assert.ok(rows.some(row=>row.codes.includes('TSRA')));
+ assert.ok(rows.every(row=>!row.boardTop));
+});
+test('the Dec 4 planning timeline retains overnight mist and the half-mile fog window',()=>{
+ const taf='TAF KMEM 041124Z 0412/0518 19006KT P6SM SCT008 OVC016 TEMPO 0412/0416 BKN008 FM041600 22011G18KT P6SM SCT015 BKN025 FM042100 21010KT P6SM BKN040 FM050000 19005KT P6SM SCT040 BKN250 FM050600 19005KT 3SM BR SCT002 TEMPO 0509/0512 1/2SM FG VV002 FM051200 22003KT P6SM BKN015';
+ const mist={severity:'forecast_info',sources:['TAF'],code:'BR',tafGroupType:'FM',tafStartIso:'2026-12-05T06:00:00Z',tafEndIso:'2026-12-05T12:00:00Z'};
+ const rows=fromBoard(taf,[mist],'2026-12-04T11:50:00Z').rows;
+ assert.ok(rows.some(row=>row.codes.includes('BR')&&row.stamp==='05 DEC 06:00z'));
+ const fog=rows.find(row=>row.codes.includes('FG'));
+ assert.ok(fog);
+ assert.equal(fog.stamp,'05 DEC 09:00z–12:00z');
+ assert.match(fog.detail,/VIS ½ SM/);
+ assert.ok(rows.every(row=>!row.boardTop));
 });

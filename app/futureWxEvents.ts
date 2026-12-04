@@ -66,14 +66,29 @@ export function futureWxMetrics(raw:string,vis:number|null,ceiling:number|null,c
 const llws=(raw:string)=>/(?:^|\s)WS\d{3}\/\d{5,6}KT(?=\s|[=.,;]|$)/.test(raw);
 type Output={rows:FutureWxEvent[];empty:string|null};
 type Observation = { codes:string[]; available:boolean; category?:ReturnType<typeof quality>; wind?:ParsedForecastWind|null };
+// Mirrors the publisher's UTC start-window rule; never infer dates from PSBL text.
+function forecastWxAlertWithinHorizon(alert: Record<string,unknown>, nowMs: number) {
+  const parse = (value: unknown) => {
+    const iso = typeof value === "string" ? value : "";
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(iso)) return NaN;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,19) === iso.slice(0,19) ? ms : NaN;
+  };
+  const start = parse(alert.tafStartIso), end = parse(alert.tafEndIso);
+  const extended = String(alert.code || "").split("/").some(part =>
+    /^(?:TS[A-Z]*|FZ[A-Z]*|VCTS|FG|LLWS|PL|GR|GS|VA|FC|SQ)$/.test(part.trim().toUpperCase().replace(/^[+-]/, "")));
+  return Number.isFinite(nowMs) && end > Math.max(start, nowMs) &&
+    start <= nowMs + (extended ? 6 : 3) * 3600000;
+}
+
 function boardForecastSelection(records:readonly unknown[],now:number) {
   for (const raw of records) {
     if(!raw||typeof raw!=="object")continue;
     const r=raw as Record<string,unknown>;
-    if(!Array.isArray(r.sources)||r.sources.length!==1||r.sources[0]!=="TAF"||r.severity!=="forecast"||
+    if(!Array.isArray(r.sources)||r.sources.length!==1||r.sources[0]!=="TAF"||!["forecast","forecast_info"].includes(String(r.severity))||
        typeof r.code!=="string"||typeof r.tafStartIso!=="string"||typeof r.tafEndIso!=="string")continue;
     const start=Date.parse(r.tafStartIso),end=Date.parse(r.tafEndIso),codes=extractAviationPhenomena(r.code);
-    if(Number.isFinite(start)&&Number.isFinite(end)&&end>now&&end>start&&codes.length)return {start,end,codes,group:typeof r.tafGroupType==="string"?r.tafGroupType.toUpperCase():""};
+    if(forecastWxAlertWithinHorizon(r,now)&&codes.length)return {start,end,codes,group:typeof r.tafGroupType==="string"?r.tafGroupType.toUpperCase():""};
   }
   return null;
 }
@@ -157,7 +172,8 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
       theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:!codes.length&&displayWindChange&&!lowShear&&!ceilingDrop&&!categoryChange,
       conditional:overlay,boardTop:boardMatch,metrics,windLabel,windSignificant:displayWindChange||(wind?.gustKt??0)>=40,
-      priority:high?100:category==="LIFR"?90:category==="IFR"?80:overlay?60:50});
+      // A named phenomenon warrants a slot over an equally benign sky-only row.
+      priority:high?100:category==="LIFR"?90:category==="IFR"?80:overlay||sigWeather?60:50});
   }
   // Keep warnings from being buried by filler, but render selected blocks chronologically.
   const lead=rows.find(r=>r.boardTop);
