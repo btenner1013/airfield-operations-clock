@@ -1,0 +1,33 @@
+.santa-flight-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.santa-flight {
+  position: absolute;
+  width: clamp(190px, 30vw, 420px);
+  height: auto;
+  pointer-events: none;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+.santa-flight[data-direction="ltr"] { left: 0; animation-name: santaFlyLtr; }
+.santa-flight[data-direction="rtl"] { right: 0; animation-name: santaFlyRtl; }
+
+@keyframes santaFlyLtr {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100vw); }
+}
+
+@keyframes santaFlyRtl {
+  from { transform: translateX(100%); }
+  to { transform: translateX(-100vw); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .santa-flight-layer { display: none; }
+}
