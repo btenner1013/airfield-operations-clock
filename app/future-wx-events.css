@@ -33,6 +33,11 @@
 
 /* A value earns color independently, not from the card’s hazard or worse metric. */
 .future-wx-metric { white-space: nowrap; }
+.future-wx-category[data-category="MVFR"],
 .future-wx-metric[data-category="MVFR"] { color: #73caff; font-weight: 800; }
+.future-wx-category[data-category="IFR"],
 .future-wx-metric[data-category="IFR"] { color: #ff938d; font-weight: 800; }
+.future-wx-category[data-category="LIFR"],
 .future-wx-metric[data-category="LIFR"] { color: #ff9dd9; font-weight: 800; }
+
+.future-wx-category[data-category="VFR"] { color: #87dcb1; font-weight: 800; }
