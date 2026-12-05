@@ -1,0 +1,60 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {runwayPattern,runwayLampPosition,runwayLampProfile,modelRunwayFt,screenLamps} from '../app/runwaySceneLights.ts';
+test('edge spacing, caution colors and directional end/threshold cues',()=>{
+ const lamps=runwayPattern(modelRunwayFt);
+ const edges=lamps.filter(l=>l.kind==='edge'&&l.cross===1);
+ assert.equal(edges[1].distance-edges[0].distance,200);
+ assert.ok(edges.every(l=>l.color===(l.distance>=8_000?'amber':'white')));
+ assert.ok(edges.every(r=>lamps.some(l=>l.kind==='edge'&&l.cross===-1&&l.distance===r.distance&&l.color===r.color)));
+ assert.ok(lamps.filter(l=>l.kind==='threshold').every(l=>l.color==='green'));
+ assert.ok(lamps.filter(l=>l.kind==='end').every(l=>l.color==='red'));
+ assert.ok(screenLamps.every(l=>l.kind!=='threshold'));
+ const short=runwayPattern(3_000).filter(l=>l.kind==='edge');
+ assert.ok(short.every(l=>l.color===(l.distance>=1_500?'amber':'white')));
+});
+test('centerline spacing and color segments do not change with weather',()=>{
+ const center=runwayPattern(modelRunwayFt).filter(l=>l.kind==='center');
+ assert.equal(center[0].distance,75);
+ assert.ok(center.slice(1).every((l,i)=>l.distance-center[i].distance===50));
+ assert.ok(center.filter(l=>l.distance<7_000).every(l=>l.color==='white'));
+ const mixed=center.filter(l=>l.distance>=7_000&&l.distance<9_000);
+ assert.ok(mixed.slice(1).every((l,i)=>l.color!==mixed[i].color));
+ assert.ok(center.filter(l=>l.distance>=9_000).every(l=>l.color==='red'));
+ assert.ok(!runwayPattern(modelRunwayFt,false).some(l=>l.kind==='center'));
+ const [near,far]=[center[0],center.at(-1)].map(runwayLampPosition);
+ assert.equal(near.x,far.x);assert.ok(near.y>far.y);
+});
+test('only near lights survive dense fog; rain alone adds wet reflection; clear day does not activate overlay',()=>{
+ const day={night:0,foggy:false,wet:false,snow:false,vis:10,intensity:'moderate'};
+ const night=runwayLampProfile({...day,night:1});
+ const fog=runwayLampProfile({...day,foggy:true,vis:.125});
+ const rain=runwayLampProfile({...day,wet:true,vis:3});
+ const snow=runwayLampProfile({...day,snow:true,vis:1});
+ assert.equal(runwayLampProfile(day),null);assert.ok(night.range>rain.range&&rain.range>snow.range&&snow.range>fog.range);
+ assert.ok(fog.bloom>rain.bloom);assert.ok(rain.wet);assert.ok(!snow.wet);
+});
+
+test('TDZ is optional and prints symmetrical steady white triples every 100 ft',()=>{
+ const plain=runwayPattern(modelRunwayFt);
+ assert.ok(!plain.some(l=>l.kind==='tdz'));
+ const lamps=runwayPattern(modelRunwayFt,true,true).filter(l=>l.kind==='tdz');
+ assert.equal(lamps.length,180);
+ assert.equal(lamps[0].distance,100);assert.equal(lamps.at(-1).distance,3000);
+ for(let d=100;d<=3000;d+=100){
+  const pair=lamps.filter(l=>l.distance===d);
+  assert.equal(pair.length,6);
+  assert.ok(pair.every(l=>l.color==='white'&&pair.some(r=>r.cross===-l.cross)));
+  assert.deepEqual(pair.filter(l=>l.cross>0).map(l=>Math.round(l.cross*75)),[36,41,46]);
+ }
+ assert.equal(runwayPattern(3200,true,true).filter(l=>l.kind==='tdz').at(-1).distance,1600);
+});
+
+test('clock light rules: quiet VFR day off, verified non-VFR day on, VFR phenomena on, night unconditional',()=>{
+ const day={night:0,nightActive:false,foggy:false,wet:false,snow:false,vis:8,intensity:'moderate'};
+ for(const category of ['VFR','UNAVAILABLE'])assert.equal(runwayLampProfile({...day,category}),null);
+ for(const category of ['MVFR','IFR','LIFR'])assert.equal(runwayLampProfile({...day,category}).mode,'non-vfr');
+ assert.equal(runwayLampProfile({...day,category:'VFR',observedWeather:true}).mode,'weather');
+ assert.equal(runwayLampProfile({...day,category:'VFR',wet:true}).mode,'rain');
+ assert.equal(runwayLampProfile({...day,category:'UNAVAILABLE',nightActive:true}).mode,'night');
+});
