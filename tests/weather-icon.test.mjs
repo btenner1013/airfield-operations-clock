@@ -28,7 +28,8 @@ test("actual source SVG covers obscuration, frozen precipitation and non-lightni
     for (const night of [false, true]) {
       const html = render([token], "thunderstorm", night);
       assert.match(html, new RegExp(`data-family="${expectedFamily}"`), `${token}: family`);
-      assert.match(html, /<svg[^>]+viewBox="0 0 108 82"/, `${token}: actual source SVG`);
+      if(token==="FZFG")assert.match(html,/☁️/);
+      else assert.match(html, /<svg[^>]+viewBox="0 0 108 82"/, `${token}: actual source SVG`);
       assert.match(html, /aria-hidden="true"/, `${token}: decorative with neighboring textual label`);
       assert.doesNotMatch(html, /wxp-bolt|wxp-thunderstorm|<text|NaN|undefined/, `${token}: no invented lightning or text glyph`);
     }
@@ -42,8 +43,9 @@ test("smoke, haze and fog cannot collapse into the same icon", () => {
   assert.doesNotMatch(render(["HZ"]), /data-part="cloud"|fog-lines|smoke-plumes/);
   for (const token of ["FG", "BR", "MIFG", "BCFG", "PRFG", "VCFG"]) {
     assert.equal(family("neutral", [token]), "fog", token);
-    assert.match(render([token]), /wxp-fog-lines/);
+    assert.match(render([token]), token==="BR"?/☔️/:/☁️/);
   }
+  assert.match(render(["BR","BCFG"]),/☁️/);
 });
 
 test("suspended, blowing, drifting, and storm dust or sand have truthful separate geometry", () => {
@@ -99,7 +101,7 @@ test("weather words and malformed fragments never pass for valid aviation codes"
 });
 
 test("generic themes retain their established DOM, classes, and day/night behavior", () => {
-  for (const theme of ["clear", "partly-cloudy", "overcast", "rain", "heavy-rain", "thunderstorm", "fog", "snow", "night", "sunrise", "sunset", "neutral"]) {
+  for (const theme of ["clear", "partly-cloudy", "overcast", "rain", "heavy-rain", "thunderstorm", "snow", "night", "sunrise", "sunset", "neutral"]) {
     for (const codes of [undefined, []]) {
       assert.equal(family(theme, codes), theme);
       const html = render(codes, theme);
@@ -108,6 +110,7 @@ test("generic themes retain their established DOM, classes, and day/night behavi
       assert.doesNotMatch(html, /<svg/);
     }
   }
+  assert.match(render(undefined,"fog"),/☁️/);
   assert.match(render(undefined, "clear", true), /wxp-night wxp-nighttime/);
   assert.match(render(undefined, "partly-cloudy", true), /wxp-partly-cloudy wxp-nighttime/);
   assert.equal(family("thunderstorm", ["RA"]), "rain");

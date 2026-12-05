@@ -207,3 +207,9 @@ test("unavailable lightning uses NONE green and reports unavailability separatel
     sourceTime: "2026-08-05T19:54:00Z",
   });
 });
+
+test('mist and fog choose the approved emoji even for a retained icon',()=>{
+ for(const [code,emoji] of [['BR','☔️'],['FG','☁️'],['BCFG','☁️'],['FZFG','☁️'],['RA','🌧️']]){
+   assert.equal(resolveWxAlertDisplay({code,text:(code==='RA'?'':'🌫️ ')+code+' NOW'}).icon,emoji);
+ }
+});

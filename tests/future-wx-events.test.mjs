@@ -158,7 +158,7 @@ test('the Dec 4 planning timeline retains overnight mist and the half-mile fog w
  const mist={severity:'forecast_info',sources:['TAF'],code:'BR',tafGroupType:'FM',tafStartIso:'2026-12-05T06:00:00Z',tafEndIso:'2026-12-05T12:00:00Z'};
  const rows=fromBoard(taf,[mist],'2026-12-04T11:50:00Z').rows;
  assert.ok(rows.some(row=>row.codes.includes('BR')&&row.stamp==='05 DEC 06:00z'));
- const fog=rows.find(row=>row.codes.includes('FG'));
+ const fog=rows.flatMap(row=>row.tempo??[]).find(row=>row.codes.includes('FG'));
  assert.ok(fog);
  assert.equal(fog.stamp,'05 DEC 09:00z–12:00z');
  assert.match(fog.detail,/VIS ½ SM/);
@@ -169,7 +169,8 @@ test('KMEM 16:17Z screenshot names the MVFR ceiling, not a generic weather chang
  const n=now('2026-12-04T16:17Z');
  const taf='TAF KMEM 041439Z 0415/0518 19006KT P6SM SCT008 BKN015 FM041600 22011G18KT P6SM SCT015 BKN025 FM042100 21010KT P6SM BKN040 FM050000 19005KT P6SM SCT040 BKN250 FM050600 19005KT 3SM BR SCT002 TEMPO 0509/0512 1/2SM FG VV002 FM051200 22003KT P6SM BKN015';
  const rows=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,codes:[],category:'VFR'}).rows;
- assert.deepEqual(rows.map(r=>r.label),['MVFR CEILING','MIST','FOG']);
+ assert.deepEqual(rows.map(r=>r.label),['MVFR CEILING','VFR RETURNS','MIST']);
+ assert.equal(rows[2].tempo[0].label,'FOG');
  assert.deepEqual(rows[0].metrics.map(m=>[m.text,m.category]),[['CIG 2,500 FT','MVFR'],['VIS >6 SM','VFR']]);
  assert.equal(rows[0].stamp,'16:00z–21:00z');
  assert.equal(rows[0].windLabel,'220 @ 11 G18 kts');
@@ -179,4 +180,23 @@ test('unnamed restrictions identify only the metrics that drive the worst catego
  assert.equal(talk(base+' FM031700 16006KT 2SM BKN020').rows[0].label,'IFR VISIBILITY');
  assert.equal(talk(base+' FM031700 16006KT 4SM BKN020').rows[0].label,'MVFR CEILING & VISIBILITY');
  assert.equal(talk('16006KT 10SM SKC FM031700 16006KT 6SM SKC').rows[0].label,'VISIBILITY CHANGE');
+});
+
+test('Dec 5 keeps the quarter-mile TEMPO forecast and the recovery with both storm cards',()=>{
+ const taf='TAF KMEM 050903Z 0509/0612 VRB03KT 3SM BR BKN005 FM051000 25004KT 2SM BR BCFG BKN003 OVC010 TEMPO 0510/0514 1/4SM FG VV003 FM051600 17003KT P6SM SCT004 BKN015 FM051800 16005KT P6SM SCT015 BKN040 OVC200 FM060300 13007KT P6SM BKN200 PROB30 0603/0606 4SM -TSRA BKN050CB FM060700 15012G20KT 4SM TSRA SCT015CB BKN040';
+ const time=now('2026-12-05T11:34Z'), tl=parseStructuredTaf(taf,new Date(time));
+ const {rows}=buildFutureWxEvents(tl,time,{available:true,codes:['BR','BCFG'],category:'LIFR'});
+ assert.deepEqual(rows.map(r=>r.label),['MIST & PATCHES OF FOG','PSBL TSTMS WITH LIGHT RAIN','TSTMS WITH RAIN']);
+ const [fog,possible,storms]=rows;
+ assert.equal(fog.stamp,'10:00z–16:00z');
+ assert.deepEqual(fog.metrics.map(m=>[m.text,m.category]),[['CIG 300 FT','LIFR'],['VIS 2 SM','IFR']]);
+ assert.equal(fog.tempo[0].stamp,'10:00z–14:00z');
+ assert.deepEqual(fog.tempo[0].metrics.map(m=>[m.text,m.category]),[['VIS ¼ SM','LIFR']]);
+ assert.deepEqual(fog.recovery.map(r=>[r.stamp,r.label]),[['16:00z','MVFR CEILING'],['18:00z','VFR RETURNS']]);
+ assert.equal(possible.probability,30);
+ assert.equal(possible.stamp,'06 DEC 03:00z–06:00z');
+ assert.equal(storms.stamp,'06 DEC 07:00z–12:00z');
+ assert.equal(storms.windLabel,'150 @ 12 G20 kts');
+ assert.deepEqual(storms.metrics.map(m=>[m.text,m.category]),[['CIG 4,000 FT','VFR'],['VIS 4 SM','MVFR']]);
+ assert.ok(buildFutureWxEvents(tl,now('2026-12-05T14:00Z')).rows.every(r=>!r.tempo?.length));
 });

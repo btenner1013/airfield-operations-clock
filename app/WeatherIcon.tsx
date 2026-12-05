@@ -100,6 +100,11 @@ function PhenomenonGlyph({ family, night }: { family: WeatherIconFamily; night: 
 
 export default function WeatherIcon({ condition, night = false, codes }: { condition: Theme; night?: boolean; codes?: readonly string[] }) {
   const family = resolveWeatherIconFamily(condition, codes);
+  if(family==="fog" || family==="freezing-fog") {
+    const mist=family==="fog" && Array.isArray(codes) && codes.some(c=>c.trim().toUpperCase()==="BR")
+      && !codes.some(c=>parseCode(c)?.phenomena.includes("FG"));
+    return <i className="wx-pictogram wxp-emoji" data-family={family} aria-hidden="true">{mist?"☔️":"☁️"}</i>;
+  }
   const theme = family === "clear" && night ? "night" : family;
   if (!GENERIC_FAMILIES.has(family)) return <i className={`wx-pictogram wxp-phenomenon wxp-${family} ${night ? "wxp-nighttime" : ""}`} data-family={family} aria-hidden="true"><svg className="wxp-source-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 82" width="108" height="82" fill="none" focusable="false"><PhenomenonGlyph family={family} night={night} /></svg></i>;
   // Keep the established DOM and CSS pictograms for ordinary theme-only callers.

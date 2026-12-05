@@ -126,7 +126,7 @@ function categoryForCode(rawCode: string): string {
   if (code === "SHRA" || code === "VCSH") return "shower";
   if (code === "RA") return "rain";
   if (code === "DZ") return "drizzle";
-  if (code === "FZFG" || code === "FG") return "fog";
+  if (/^(?:VC|MI|PR|BC|FZ)?FG$/.test(code)) return "fog";
   if (code === "BR") return "mist";
   if (code === "HZ") return "haze";
   if (code === "FU") return "smoke";
@@ -142,7 +142,9 @@ function iconForCategory(category: string): string | null {
   if (category === "freezing" || category === "ice" || category === "hail") return "🧊";
   if (category === "snow") return "❄️";
   if (category === "rain" || category === "drizzle" || category === "shower") return "🌧️";
-  if (category === "fog" || category === "mist" || category === "haze") return "🌫️";
+  if (category === "fog") return "☁️";
+  if (category === "mist") return "☔️";
+  if (category === "haze") return "🌫️";
   if (category === "ash") return "🌋";
   if (category === "tornado") return "🌪️";
   if (category === "smoke" || category === "squall" || category === "wind_shear") return "💨";
@@ -224,7 +226,7 @@ export function resolveWxAlertDisplay(input: WxAlertDisplayInput): WxAlertDispla
 
   return {
     text: split.text,
-    icon: clean(input.icon) || split.icon || iconForCategory(category),
+    icon: category==="fog"||category==="mist"?iconForCategory(category):clean(input.icon) || split.icon || iconForCategory(category),
     severity: severityForTone(tone),
     colorClass: wxColorClass(tone),
     shouldPulse,

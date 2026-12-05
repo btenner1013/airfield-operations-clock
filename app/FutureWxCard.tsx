@@ -8,6 +8,13 @@ function colorFlightCategory(text:string) {
   return <>{prefix[1]}<span className="future-wx-category" data-category={prefix[2]}>{prefix[2]}</span>{text.slice(prefix[0].length)}</>;
 }
 
+import { Fragment } from "react";
+
+function metricPart(metric:NonNullable<FutureWxEvent["metrics"]>[number]){
+  return <span className="future-wx-metric" data-metric={metric.kind} data-category={metric.category}
+    title={metric.category==="UNAVAILABLE"?undefined:metric.category}>{metric.text}</span>;
+}
+
 export default function FutureWxCard({rows,empty,retained,nightAt}:{
   rows:FutureWxEvent[]; empty:string|null; retained:boolean; nightAt:(iso:string)=>boolean
 }) {
@@ -17,23 +24,32 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
       {retained&&<b className="future-wx-retained">LAST AVAILABLE</b>}
     </div>
     <div className="future-wx-list">
-      {rows.map(r=><div key={r.id} className="future-wx-event" data-tone={r.tone} data-board-hazard={r.boardTop||undefined}>
+      {rows.map(r=><Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-board-hazard={r.boardTop||undefined}>
         <span className="future-wx-stamp">{r.stamp.split("–").map((part,index)=><span key={index}>{index?"–":""}{colorFlightCategory(part)}</span>)}</span>
         <span className="future-wx-icon" aria-hidden="true">
           {r.windIcon?<span className="future-wx-wind">💨</span>:<WeatherIcon condition={r.theme} codes={r.codes} night={nightAt(new Date(r.start).toISOString())}/>}
         </span>
         <div className="future-wx-copy">
-          <strong>{colorFlightCategory(r.label)}</strong>
+          <strong>{r.probability? <>{r.probability}% CHANCE OF {r.label.replace(/^PSBL /,"")}</> :colorFlightCategory(r.label)}</strong>
           {(r.windLabel||r.detail)&&<span className="future-wx-detail">
             {r.windLabel&&<span className="future-wx-surface-wind" data-significant={r.windSignificant}>{r.windLabel}</span>}
-            {r.windLabel&&r.detail&&" · "}{r.detail.split(" · ").map((part,index)=>{
+            {r.windLabel&&r.detail&&" · "}{r.detail.split(" · ").filter(part=>!r.probability||part!=="PROB"+r.probability).map((part,index)=>{
               const metric=r.metrics?.find(m=>m.text===part);
-              return <span key={index}>{index>0&&" · "}{metric?<span className="future-wx-metric" data-metric={metric.kind}
-                data-category={metric.category} title={metric.category==="UNAVAILABLE"?undefined:metric.category}>{part}</span>:colorFlightCategory(part)}</span>;
+              return <span key={index}>{index>0&&" · "}{metric?metricPart(metric):colorFlightCategory(part)}</span>;
             })}
           </span>}
         </div>
+        {r.tempo?.map(t=><div className="future-wx-tempo" key={t.id}>
+          <span className="future-wx-stamp">{t.stamp}</span>
+          <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={t.theme} codes={t.codes}/></span>
+          <span className="future-wx-detail"><b>TEMPO {t.label}</b>{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
+        </div>)}
+      </div>
+      {r.recovery?.map(step=><div className="future-wx-recovery future-wx-detail" key={step.id}>
+        <span className="future-wx-stamp">{step.stamp}</span><span>{colorFlightCategory(step.label)}
+        {step.label!=="VFR RETURNS"&&step.metrics?.filter(m=>m.category==="MVFR").map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
       </div>)}
+      </Fragment>)}
       {empty&&<div className="forecast-empty">{empty}</div>}
     </div>
   </article>;
