@@ -2,7 +2,7 @@ const memphis = new Intl.DateTimeFormat("en-US", {
   timeZone:"America/Chicago",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23",
 });
 // Temporary live override. Set false to restore the recurring Dec 26–Jan 1 schedule.
-export const fireworksEncoreEnabled = true;
+export const fireworksEncoreEnabled = false;
 
 export type FireworksMode = "off"|"regular"|"midnight";
 export function newYearFireworksMode(utcMs:number, trusted:boolean, reduced:boolean, encore=false):FireworksMode {
