@@ -3,6 +3,7 @@ import type { FutureWxEvent } from "./futureWxEvents";
 
 // Style the category, not the rest of a hazard label or the forecast time.
 function colorFlightCategory(text:string) {
+  if(text.includes(" · "))return text.split(" · ").map((segment,index)=><Fragment key={index}>{index>0&&" · "}{colorFlightCategory(segment)}</Fragment>);
   const prefix=/^(PSBL )?(VFR|MVFR|IFR|LIFR)(?= |$)/.exec(text);
   if(!prefix)return text;
   return <>{prefix[1]}<span className="future-wx-category" data-category={prefix[2]}>{prefix[2]}</span>{text.slice(prefix[0].length)}</>;

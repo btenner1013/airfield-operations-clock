@@ -244,7 +244,7 @@ test('Dec 5 1502Z replays the observed IFR while the VFR forecast is already val
  assert.deepEqual(rows.slice(1).map(r=>r.stamp),['06 DEC 01:00z–07:00z','06 DEC 07:00z–17:00z']);
  const confirmed=buildFutureWxEvents(tl,now('2026-12-05T18:10Z'),{...observed,category:'VFR'}).rows;
  assert.deepEqual(confirmed.map(r=>r.stamp),[...rows.slice(1).map(r=>r.stamp),'06 DEC 17:00z']);
- assert.equal(confirmed[2].label,'WIND CHANGE');
+ assert.equal(confirmed[2].label,'TSTMS END');
  assert.ok(!confirmed.some(r=>r.label.startsWith('VFR')));
  assert.equal(buildFutureWxEvents(tl,n,{...observed,available:false}).rows[0].label,'VFR FORECAST');
 });
@@ -279,4 +279,24 @@ test('with below-VFR observations, the next VFR return remains within the chrono
  assert.equal(rows.length,3);
  assert.equal(rows.at(-1).label,'VFR RETURNS');
  assert.deepEqual(rows.map(r=>r.stamp),['04:00z','05:00z','07:00z']);
+});
+
+test('Dec 5 1739Z puts storm ending and remaining MVFR ceiling ahead of the wind shift',()=>{
+ const taf='TAF KMEM 051739Z 0518/0624 17005KT P6SM OVC040 FM060100 13006KT P6SM -SHRA VCTS SCT035CB BKN200 PROB30 0602/0606 3SM -TSRA BKN035CB FM060700 16012G20KT 5SM -TSRA SCT008 OVC015CB FM061700 21014G22KT P6SM OVC020';
+ const n=now('2026-12-05T19:07Z');
+ const rows=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,category:'VFR',codes:[]}).rows;
+ assert.equal(rows.length,3);
+ assert.equal(rows[2].label,'TSTMS END · MVFR CEILING');
+ assert.equal(rows[2].windLabel,'210 @ 14 G22 kts');
+ assert.equal(rows[2].stamp,'06 DEC 17:00z');
+ assert.match(rows[2].detail,/CIG 2,000 FT/);
+ assert.equal(rows[2].tone,'blue');
+ assert.equal(rows[2].windIcon,false);
+});
+
+test('storm end matters without a wind shift and is withheld while an overlay storm continues',()=>{
+ const before='16006KT P6SM -TSRA OVC015CB FM030800 16006KT P6SM OVC018';
+ assert.equal(talk(before).rows.at(-1).label,'TSTMS END · MVFR CEILING');
+ const crossing='16006KT 4SM -TSRA OVC015CB FM030800 16006KT P6SM OVC018 TEMPO 0307/0309 2SM TSRA OVC012CB';
+ assert.ok(talk(crossing).rows.every(row=>!row.label.includes('TSTMS END')));
 });
