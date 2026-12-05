@@ -1,4 +1,6 @@
-import { runwayLampPosition, runwayLampProfile, screenLamps, type LampColor } from "./runwaySceneLights";
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { runwayArt, runwayArtCrop, runwayLampPosition, runwayLampProfile, screenLamps, type LampColor } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
 
 const colors:Record<LampColor,[string,string]>={
@@ -7,8 +9,25 @@ const colors:Record<LampColor,[string,string]>={
 const marker=(n:number)=>Number(n.toFixed(3));
 export default function RunwaySceneLights(props:Parameters<typeof runwayLampProfile>[0]){
   const profile=runwayLampProfile(props);
+  const svg=useRef<SVGSVGElement>(null);
+  const [viewBox,setViewBox]=useState<string|null>(null);
+  useEffect(()=>{
+    const el=svg.current, base=el?.parentElement?.querySelector(".sky-base");
+    if(!el||!base){setViewBox(null);return;}
+    const matchCrop=()=>{
+      const legacy=el.closest(".display")?.getAttribute("data-solar-lighting")==="legacy";
+      if(!legacy){setViewBox(null);return;}
+      const y=getComputedStyle(base).backgroundPositionY;
+      const anchor=y.endsWith("%")?Number.parseFloat(y)/100:.5;
+      const b=el.getBoundingClientRect(),crop=runwayArtCrop(b.width,b.height,anchor);
+      setViewBox(crop?[crop.x,crop.y,crop.w,crop.h].join(" "):null);
+    };
+    const resize=new ResizeObserver(matchCrop);
+    resize.observe(el);matchCrop();
+    return ()=>resize.disconnect();
+  },[!!profile]);
   if(!profile)return null;
-  return <svg className="runway-scene-lights" viewBox="0 0 1672 941" preserveAspectRatio="xMidYMid slice"
+  return <svg ref={svg} className="runway-scene-lights" viewBox={viewBox??`0 0 ${runwayArt.width} ${runwayArt.height}`} preserveAspectRatio={viewBox?"none":"xMidYMid slice"}
     aria-hidden="true" focusable="false" data-runway-lighting={profile.mode}>
     <defs>
       {Object.entries(colors).map(([key,[core,halo]])=><radialGradient key={key} id={"scene-lamp-"+key}>

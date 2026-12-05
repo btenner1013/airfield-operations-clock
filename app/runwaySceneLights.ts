@@ -34,9 +34,27 @@ export function runwayPattern(length:number,centerline=true,touchdownZone=false)
   }
   return lamps;
 }
+export const runwayArt={width:1672,height:941,vanishingX:839,vanishingY:535} as const;
+// Image-space centers measured from the closest visible pair on the
+// shared runway plate. The other weather plates use the same runway crop.
+const nearTouchdownPaint={left:708,right:967,y:578} as const;
 export function runwayLampPosition(lamp:GeometryLamp){
   const depth=146_000/(lamp.distance+290);
-  return {x:839+lamp.cross*5.16*depth,y:535+depth,depth};
+  const y=runwayArt.vanishingY+depth;
+  if(lamp.kind==="tdz"){
+    const edge=lamp.cross<0?nearTouchdownPaint.left:nearTouchdownPaint.right;
+    const paintDepth=nearTouchdownPaint.y-runwayArt.vanishingY;
+    const along=(edge-runwayArt.vanishingX)/paintDepth;
+    const spread=(Math.abs(lamp.cross)-41/75)*5.16*Math.sign(lamp.cross);
+    return {x:runwayArt.vanishingX+(along+spread)*depth,y,depth};
+  }
+  return {x:runwayArt.vanishingX+lamp.cross*5.16*depth,y,depth};
+}
+export function runwayArtCrop(width:number,height:number,vertical:number){
+  if(!(width>0&&height>0&&Number.isFinite(width)&&Number.isFinite(height)))return null;
+  const scale=Math.max(width/runwayArt.width,height/runwayArt.height);
+  const w=width/scale,h=height/scale;
+  return {x:(runwayArt.width-w)/2,y:(runwayArt.height-h)*vertical,w,h,scale};
 }
 type Weather={night:number;nightActive?:boolean;category?:"VFR"|"MVFR"|"IFR"|"LIFR"|"UNAVAILABLE";
   observedWeather?:boolean;foggy:boolean;wet:boolean;snow:boolean;vis:number|null;intensity:"light"|"moderate"|"heavy"};

@@ -58,3 +58,18 @@ test('clock light rules: quiet VFR day off, verified non-VFR day on, VFR phenome
  assert.equal(runwayLampProfile({...day,category:'VFR',wet:true}).mode,'rain');
  assert.equal(runwayLampProfile({...day,category:'UNAVAILABLE',nightActive:true}).mode,'night');
 });
+
+test('TDZ center lamps converge through the nearest painted pair and use the image cover crop',async()=>{
+ const {runwayArtCrop}=await import('../app/runwaySceneLights.ts');
+ for(const [w,h] of [[1920,1080],[1536,864],[1440,900],[390,840],[2560,1080]]){
+  for(const anchor of [.5,.62]){
+   const crop=runwayArtCrop(w,h,anchor);
+   for(const [side,paintX] of [[-1,708],[1,967]]){
+    const lamp=runwayLampPosition({kind:'tdz',distance:3000,cross:side*41/75,color:'white'});
+    const onPaint=839+(lamp.x-839)*(578-535)/(lamp.y-535);
+    assert.ok(Math.abs(onPaint-paintX)<.001);
+    assert.ok(Math.abs((lamp.x-crop.x)*crop.scale-(paintX-crop.x)*crop.scale)<8);
+   }
+  }
+ }
+});
