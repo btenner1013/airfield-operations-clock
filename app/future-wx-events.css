@@ -72,3 +72,24 @@
   overflow-wrap:anywhere;
 }
 .wxp-emoji { font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif; font-style:normal; }
+
+/* A recovery is part of its weather window, not an extra full-height tile. */
+.future-wx-event > .future-wx-recovery { margin-top: 1px; }
+/* Preserve the compact instrument rail when forecast windows need detail.
+   Keep the original roomy layout for simple forecasts at every width. */
+.future-wx-list[data-density="compact"] { gap: 3px; margin-top: 4px; }
+.future-wx-list[data-density="compact"] .future-wx-event {
+  grid-template-columns: minmax(0,23%) clamp(17px,5cqw,24px) minmax(0,1fr);
+  gap: 1px clamp(4px,1.25cqw,7px);
+  padding: 2px 5px;
+}
+.future-wx-list[data-density="compact"] .future-wx-copy { line-height: 1.07; gap: 0; }
+.future-wx-list[data-density="compact"] .future-wx-event-name { font-size: clamp(10px,3.55cqw,17px); }
+.future-wx-list[data-density="compact"] :is(.future-wx-stamp,.future-wx-detail) {
+  font-size: clamp(8px,2.75cqw,13px);
+  line-height: 1.1;
+}
+.future-wx-list[data-density="compact"] .future-wx-icon .wx-pictogram { font-size: clamp(16px,5.4cqw,24px); }
+.future-wx-list[data-density="compact"] .future-wx-stamp { gap: 0; }
+.future-wx-list[data-density="compact"] .future-wx-tempo { padding-top: 1px; }
+.future-wx-list[data-density="compact"] .future-wx-recovery { padding: 1px 4px; border-width: 1px; }

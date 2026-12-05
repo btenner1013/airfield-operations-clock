@@ -18,19 +18,20 @@ function metricPart(metric:NonNullable<FutureWxEvent["metrics"]>[number]){
 export default function FutureWxCard({rows,empty,retained,nightAt}:{
   rows:FutureWxEvent[]; empty:string|null; retained:boolean; nightAt:(iso:string)=>boolean
 }) {
+  const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0)+(row.recovery?.length??0),0);
   return <article className="forecast-card panel future-wx-card">
     <div className="panel-title">
       <span>FUTURE WX <small>UPCOMING · ZULU</small></span>
       {retained&&<b className="future-wx-retained">LAST AVAILABLE</b>}
     </div>
-    <div className="future-wx-list">
+    <div className="future-wx-list" data-density={lines>3?"compact":undefined}>
       {rows.map(r=><Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-board-hazard={r.boardTop||undefined}>
         <span className="future-wx-stamp">{r.stamp.split("–").map((part,index)=><span key={index}>{index?"–":""}{colorFlightCategory(part)}</span>)}</span>
         <span className="future-wx-icon" aria-hidden="true">
           {r.windIcon?<span className="future-wx-wind">💨</span>:<WeatherIcon condition={r.theme} codes={r.codes} night={nightAt(new Date(r.start).toISOString())}/>}
         </span>
         <div className="future-wx-copy">
-          <strong>{r.probability? <>{r.probability}% CHANCE OF {r.label.replace(/^PSBL /,"")}</> :colorFlightCategory(r.label)}</strong>
+          <strong className="future-wx-event-name">{r.probability? <>{r.probability}% CHANCE OF {r.label.replace(/^PSBL /,"")}</> :colorFlightCategory(r.label)}</strong>
           {(r.windLabel||r.detail)&&<span className="future-wx-detail">
             {r.windLabel&&<span className="future-wx-surface-wind" data-significant={r.windSignificant}>{r.windLabel}</span>}
             {r.windLabel&&r.detail&&" · "}{r.detail.split(" · ").filter(part=>!r.probability||part!=="PROB"+r.probability).map((part,index)=>{
@@ -48,17 +49,17 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
           <span className="future-wx-stamp">{chance.stamp}</span>
           <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={chance.theme} codes={chance.codes}/></span>
           <span className="future-wx-detail"><b>{chance.probability}% CHANCE OF {chance.label.replace(/^PSBL /,"")}</b>
-            {chance.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
+            {chance.windLabel&&chance.windLabel!==r.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
             {chance.detail.split(" · ").filter(part=>part!=="PROB"+chance.probability).map((part,index)=>{
               const metric=chance.metrics?.find(m=>m.text===part);
               return <Fragment key={index}> · {metric?metricPart(metric):colorFlightCategory(part)}</Fragment>;
             })}</span>
         </div>)}
-      </div>
       {r.recovery?.map(step=><div className="future-wx-recovery future-wx-detail" data-category={step.label.startsWith("MVFR")?"MVFR":"VFR"} key={step.id}>
         <span className="future-wx-stamp">{step.stamp}</span><span>{colorFlightCategory(step.label)}
         {step.label!=="VFR RETURNS"&&step.metrics?.filter(m=>m.category==="MVFR").map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
       </div>)}
+      </div>
       </Fragment>)}
       {empty&&<div className="forecast-empty">{empty}</div>}
     </div>
