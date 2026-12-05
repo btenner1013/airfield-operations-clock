@@ -14,13 +14,15 @@ for(const y of [2026,2027,2032])test(`Memphis activates the full Dec 26 through 
   assert.equal(at(`${y+1}-01-02T05:59:59Z`),"regular");
   assert.equal(at(`${y+1}-01-02T06:00:00Z`),"off");
 });
-test("no unverified-time or reduced-motion fireworks, and each sequence has a quiet gap",()=>{
+test("no unverified-time or reduced-motion fireworks, and adjacent sequences overlap",()=>{
   assert.equal(at("2027-01-01T06:00:00Z",false),"off");
   assert.equal(at("2027-01-01T06:00:00Z",true,true),"off");
   assert.equal(newYearFireworksMode(Infinity,true,false),"off");
   assert.ok(fireworksCadenceMs(false,"regular")>fireworksCadenceMs(true,"regular"));
   assert.ok(fireworksCadenceMs(true,"regular")>fireworksCadenceMs(true,"midnight"));
-  assert.ok(fireworksCadenceMs(true,"midnight")>burstDuration);
+  for (const night of [true,false]) for (const mode of ["regular","midnight"]) {
+    assert.ok(burstDuration-fireworksCadenceMs(night,mode)>=1600);
+  }
 });
 
 test("the same incoming year appears throughout the season, both day and night",()=>{

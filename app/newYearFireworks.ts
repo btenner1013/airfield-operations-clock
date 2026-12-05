@@ -26,5 +26,5 @@ export function celebrationYear(utcMs:number, encore=false):number|null {
 
 export const burstDuration=7050;
 export function fireworksCadenceMs(night:boolean, mode:Exclude<FireworksMode,"off">) {
-  return mode==="midnight"?8400:night?11200:14500;
+  return mode==="midnight"?4850:night?5100:5250;
 }

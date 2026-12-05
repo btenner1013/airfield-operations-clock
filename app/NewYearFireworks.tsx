@@ -50,15 +50,18 @@ function rocket(ctx:CanvasRenderingContext2D,x:number,y:number,scale:number,t:nu
   }
   if(t<launch){
     const p=t/launch,head=trajectory(p),tail=trajectory(Math.max(0,p-.045));
-    ctx.strokeStyle=primary;ctx.lineWidth=Math.max(dim?1:1.8,scale/44);ctx.lineCap="round";
+    ctx.lineCap="round";
+    ctx.globalAlpha=.35*Math.min(1,p*5);ctx.strokeStyle=primary;ctx.lineWidth=Math.max(6,scale/13);
+    ctx.beginPath();ctx.moveTo(tail.x,tail.y);ctx.lineTo(head.x,head.y);ctx.stroke();
+    ctx.strokeStyle=primary;ctx.lineWidth=Math.max(dim?2:2.8,scale/34);
     ctx.globalAlpha=.86*Math.min(1,p*4)*(1-p*.30);
     ctx.beginPath();ctx.moveTo(tail.x,tail.y);ctx.lineTo(head.x,head.y);ctx.stroke();
-    ctx.fillStyle=dim?"#fff2c7":"#ff6f2b";
-    ctx.beginPath();ctx.arc(head.x,head.y,dim?1.2:1.75,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#fff5db";
+    ctx.beginPath();ctx.arc(head.x,head.y,dim?1.7:2.2,0,Math.PI*2);ctx.fill();
     ctx.restore();return;
   }
   const age=(t-launch)/(3.52-launch);
-  const fade=(1-age)**1.35*Math.min(1,age*11);
+  const fade=(1-age)**1.12*Math.min(1,age*11);
   for(const [index,{angle,speed,peak}] of seeds.entries()){
     if(shape==="ring"&&index>=42)break;
     const ring=shape==="ring",willow=shape==="willow";
@@ -70,15 +73,18 @@ function rocket(ctx:CanvasRenderingContext2D,x:number,y:number,scale:number,t:nu
     ctx.lineCap="round";
     // Small contrast stroke, not a screen-wide glow or flash.
     if(!dim){
-      ctx.globalAlpha=fade*.81;ctx.strokeStyle="#16263d";ctx.lineWidth=Math.max(2.8,scale*.046);
+      ctx.globalAlpha=fade*.81;ctx.strokeStyle="#16263d";ctx.lineWidth=Math.max(4,scale*.064);
       ctx.beginPath();ctx.moveTo(px-dx*tail,tipY);ctx.lineTo(px,py);ctx.stroke();
     }
-    ctx.globalAlpha=fade*(dim?(peak?.96:.83):.99);ctx.strokeStyle=peak?secondary:primary;
-    ctx.lineWidth=Math.max(dim?1.15:1.75,scale*(peak?.029:.020));
+    ctx.globalAlpha=fade*(dim?.31:.30);ctx.strokeStyle=primary;
+    ctx.lineWidth=Math.max(4.9,scale*.072);
+    ctx.beginPath();ctx.moveTo(px-dx*tail,tipY);ctx.lineTo(px,py);ctx.stroke();
+    ctx.globalAlpha=fade;ctx.strokeStyle=peak?secondary:primary;
+    ctx.lineWidth=Math.max(dim?1.55:2.25,scale*(peak?.037:.025));
     ctx.beginPath();ctx.moveTo(px-dx*tail,tipY);ctx.lineTo(px,py);ctx.stroke();
     if(peak){
-      ctx.globalAlpha=fade*.72;ctx.fillStyle="#fff3d7";
-      ctx.beginPath();ctx.arc(px,py,Math.max(.8,scale*.014),0,Math.PI*2);ctx.fill();
+      ctx.globalAlpha=fade*.95;ctx.fillStyle="#fff8ed";
+      ctx.beginPath();ctx.arc(px,py,Math.max(1.15,scale*.018),0,Math.PI*2);ctx.fill();
     }
   }
   ctx.restore();
@@ -117,12 +123,14 @@ function finale(ctx:CanvasRenderingContext2D,points:SparkPoint[],center:number,y
     const px=center+width*(fromX+(s.x-fromX)*move+flutter);
     const py=y+width*(s.y*move+drift**2*.019);
     const alpha=fade*(.65+.25*Math.sin(s.phase*27+elapsed*2)**2);
-    const radius=Math.max(.7,width/190);
+    const radius=Math.max(.98,width/166);
+    ctx.fillStyle="#ffb54d";ctx.globalAlpha=alpha*(night?.34:.30);
+    ctx.beginPath();ctx.arc(px,py,radius*2.05,0,Math.PI*2);ctx.fill();
     if(!night){
       ctx.fillStyle="#422317";ctx.globalAlpha=alpha*.74;
       ctx.beginPath();ctx.arc(px,py,radius+.55,0,Math.PI*2);ctx.fill();
     }
-    ctx.fillStyle=s.phase>.50?"#ffdd78":s.phase>.15?"#ffab44":"#fff0b8";ctx.globalAlpha=alpha;
+    ctx.fillStyle=s.phase>.50?"#ffdd78":s.phase>.15?"#ffab44":"#fff0b8";ctx.globalAlpha=Math.min(1,alpha*1.19);
     ctx.beginPath();ctx.arc(px,py,radius,0,Math.PI*2);ctx.fill();
   }
   ctx.restore();
@@ -134,8 +142,8 @@ export default function NewYearFireworks({mode,night,year}:{mode:FireworksMode;n
     if(mode==="off"||year===null||!ref.current)return;
     const el=ref.current,ctx=el.getContext("2d");
     if(!ctx)return;
-    let w=0,h=0,dpr=1,session=0,timer=0,frame=0,began=0,last=-Infinity;
-    const delay=fireworksCadenceMs(night,mode);
+    let w=0,h=0,dpr=1,frame=0,began=0,last=-Infinity;
+    const period=fireworksCadenceMs(night,mode);
     const points=yearPoints(year);
     const smoke=smokeTexture(night);
     const clear=()=>ctx.clearRect(0,0,w,h);
@@ -145,15 +153,7 @@ export default function NewYearFireworks({mode,night,year}:{mode:FireworksMode;n
       el!.width=Math.max(1,Math.round(w*dpr));el!.height=Math.max(1,Math.round(h*dpr));
       ctx!.setTransform(dpr,0,0,dpr,0,0);
     }
-    function draw(ts:number){
-      const elapsed=ts-began;
-      if(document.hidden||elapsed>=burstDuration){
-        clear();
-        if(!document.hidden)timer=window.setTimeout(begin,delay-burstDuration);
-        return;
-      }
-      if(ts-last>=1000/30-1){
-        last=ts;clear();
+    function sequence(elapsed:number,session:number){
         const t=elapsed/1000, flip=session%2===0, narrow=w<650;
         const radius=Math.max(26,Math.min(w*.086,h*.113,108))*(night?1.07:1);
         const left=narrow?.17:.19,right=narrow?.83:.81;
@@ -177,17 +177,24 @@ export default function NewYearFireworks({mode,night,year}:{mode:FireworksMode;n
             i%2?"#ffcb60":"#ff9d51","#fff0b4",night,i*.37);
         }
         finale(ctx!,points,w*.5,baseline,range,finaleSeconds,night);
+    }
+    function draw(ts:number){
+      if(document.hidden)return;
+      if(ts-last>=1000/30-1){
+        last=ts;clear();
+        const elapsed=Math.max(0,ts-began), cycle=Math.floor(elapsed/period);
+        const phase=elapsed%period;
+        if(cycle>0&&phase+period<burstDuration)sequence(phase+period,cycle);
+        sequence(phase,cycle+1);
       }
       frame=requestAnimationFrame(draw);
     }
-    function begin(){
-      if(document.hidden)return;
-      session++;began=performance.now();last=-Infinity;
-      frame=requestAnimationFrame(draw);
-    }
     function syncVisibility(){
-      window.clearTimeout(timer);cancelAnimationFrame(frame);clear();
-      if(!document.hidden)timer=window.setTimeout(begin,250);
+      cancelAnimationFrame(frame);clear();
+      if(!document.hidden){
+        began=performance.now();last=-Infinity;
+        frame=requestAnimationFrame(draw);
+      }
     }
     const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(measure):null;
     observer?.observe(el);
@@ -195,7 +202,7 @@ export default function NewYearFireworks({mode,night,year}:{mode:FireworksMode;n
     document.addEventListener("visibilitychange",syncVisibility);
     measure();syncVisibility();
     return ()=>{
-      window.clearTimeout(timer);cancelAnimationFrame(frame);clear();
+      cancelAnimationFrame(frame);clear();
       observer?.disconnect();
       window.removeEventListener("resize",measure);
       document.removeEventListener("visibilitychange",syncVisibility);
