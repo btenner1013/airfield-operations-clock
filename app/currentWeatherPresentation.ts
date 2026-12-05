@@ -28,9 +28,13 @@ export function currentWeatherPresentation(input: {
       && (observed.sourceKind === "METAR" || observed.sourceKind === "ATIS")
       && observed.category !== "unknown" && input.condition !== "neutral"
       && input.description === observed.label;
+    // For TSRA the intensity describes the rain, not the thunderstorm.
+    const plainLabel = onFieldNow && /^[+-]TSRA$/.test(observed.code ?? "")
+      ? `THUNDERSTORMS WITH ${observed.code?.startsWith("+") ? "HEAVY" : "LIGHT"} RAIN`
+      : input.description;
     return {
       condition: input.condition,
-      label: onFieldNow ? `${observed.code} NOW` : input.description,
+      label: onFieldNow ? `${plainLabel} NOW` : plainLabel,
       secondaryLabel: observed?.secondaryLabel ?? null,
       codes: observed?.codes ?? input.phenomena,
       simulated: false,

@@ -54,11 +54,15 @@ test("NOW identifies only a fresh on-field observation, not clouds or outlooks",
     return currentWeatherPresentation({...base,simulated,observationCurrent,operationalWeather,condition:operationalWeather.condition,
       description:operationalWeather.label,phenomena:operationalWeather.codes});
   };
-  assert.equal(build("RA BKN020","METAR").label,"RA NOW");
-  assert.equal(build("-SN OVC018","ATIS").label,"-SN NOW");
-  assert.equal(build("FG VV002","METAR").label,"FG NOW");
-  assert.equal(build("-RA BR BKN020","METAR").label,"-RA NOW");
+  assert.equal(build("RA BKN020","METAR").label,"RAIN NOW");
+  assert.equal(build("-SN OVC018","ATIS").label,"LIGHT SNOW NOW");
+  assert.equal(build("FG VV002","METAR").label,"FOG NOW");
+  assert.equal(build("-RA BR BKN020","METAR").label,"LIGHT RAIN NOW");
   assert.equal(build("-RA BR BKN020","METAR").secondaryLabel,"MIST");
+  assert.equal(build("FZFG VV002","ATIS").label,"FREEZING FOG NOW");
+  assert.equal(build("+TSRA BKN015","METAR").label,"THUNDERSTORMS WITH HEAVY RAIN NOW");
+  assert.equal(build("-TSRA BKN015","ATIS").label,"THUNDERSTORMS WITH LIGHT RAIN NOW");
+  assert.deepEqual(build("-RA BR BKN020","METAR").codes,["-RA","BR"]);
   for(const display of [build("VCSH BKN020","METAR"), build("OVC020","METAR"),build("RA","METAR",false),
     build("RA","TAF_BASE"),build("RA","MODEL"),build("RA","METAR",true,true)]) assert.doesNotMatch(display.label,/ NOW$/);
 });
