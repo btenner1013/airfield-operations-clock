@@ -33,6 +33,8 @@ import WeatherIcon from "./WeatherIcon";
 import FutureWxCard from "./FutureWxCard";
 import { readHourlyTemperatures, eventTemperatureF } from "./forecastTemperature";
 import SantaFlyby from "./SantaFlyby";
+import NewYearFireworks from "./NewYearFireworks";
+import { newYearFireworksMode, celebrationYear } from "./newYearFireworks";
 import RunwaySceneLights from "./RunwaySceneLights";
 import { santaInSeason } from "./santaSeason";
 import { buildFutureWxEvents } from "./futureWxEvents";
@@ -704,7 +706,9 @@ export default function Home() {
       category={observedLightingWeather?flightCat.cat:"UNAVAILABLE"} observedWeather={lightingPhenomena}
       foggy={lightingFog} wet={lightingWet} snow={lightingSnow} vis={observedLightingWeather?effVisibility:null} intensity={fx.intensity}/><PrecipCanvas solarLayers={solarReady?solarLayers:undefined} solarFilter={solarReady?solarFilter:undefined} nightStrength={continuousSolar?lighting.night:undefined} warmStrength={continuousSolar?lighting.warm:undefined} phase={phase} spec={fxSpec} atmosphere={atmosphere} backgroundSrc={`${imageBase}/assets/backgrounds/${activeWallpaper}.png`} paused={false} night={phase==="night"}/><i className="obscuration-field"><b/><b/><b/></i>{activeFlyby && debugFlybyEnabled !== false && (<i className="air-traffic"><span className={`flyby flyby-${activeFlyby.direction}`} key={activeFlyby.id} style={{top:`${activeFlyby.top}%`,animationDuration:`${activeFlyby.duration}s`}}><span className="c17-photo-container"><img src={`${imageBase}/assets/c17-source-${activeFlyby.direction}.png`} alt="C-17 Globemaster III" className="c17-photo-img" /><span className="c17-photo-lights"><i className="beacon-tail-red"/><i className="beacon-belly-red"/><i className="nav-port-red"/><i className="nav-starboard-green"/><i className="strobe-wing-white port"/><i className="strobe-wing-white starboard"/></span></span></span></i>)}<SantaFlyby aircraft={activeFlyby} aircraftEligible={debugFlybyEnabled===true||(debugFlybyEnabled!==false&&flybyAllowed)} enabled={debugFlybyEnabled!==false&&!reduced&&clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null)&&santaInSeason(now.getTime())}/><i className="lightning-layer"><i className="lightning-glow"/><i className="lightning-horizon-glow"/><i className="lightning-bolt-overlay" style={{backgroundImage:`url(${imageBase}/lightning-bolt-isolated.png)`}}/></i><i className="pavement-reflection"/></div>
     <SceneryWindsock wind={weather.currentWind} nowMs={now.getTime()} reduced={reduced} />
-    <div className="shade"/><div className="burn-shift">
+    <div className="shade"/>
+    <NewYearFireworks mode={newYearFireworksMode(now.getTime(),clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null),reduced)} year={celebrationYear(now.getTime())} night={phase==="night"}/>
+    <div className="burn-shift">
       <header><div className="brand"><img className="brand-logo" src={`${imageBase}/assets/patch-155.png`} alt="155 Patch" /><div><strong>164AW Airfield Management</strong><small>KMEM - FREDERICK W. SMITH INTERNATIONAL - MEMPHIS, TN</small></div></div><RunwayPlacement snapshot={weather.runwayOperations} nowMs={now.getTime()} /></header>
       <section className="clocks" aria-label="Local and Zulu clocks">
         <article className="clock local"><div className="clock-head"><span>LOCAL</span></div><time>{localTime}</time><div className="clock-foot"><strong>{local.timeZoneName||"LOCAL"}</strong><span>{dateLine(local)}</span></div></article>
