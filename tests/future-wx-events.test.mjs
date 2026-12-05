@@ -170,8 +170,8 @@ test('KMEM 16:17Z screenshot names the MVFR ceiling, not a generic weather chang
  const n=now('2026-12-04T16:17Z');
  const taf='TAF KMEM 041439Z 0415/0518 19006KT P6SM SCT008 BKN015 FM041600 22011G18KT P6SM SCT015 BKN025 FM042100 21010KT P6SM BKN040 FM050000 19005KT P6SM SCT040 BKN250 FM050600 19005KT 3SM BR SCT002 TEMPO 0509/0512 1/2SM FG VV002 FM051200 22003KT P6SM BKN015';
  const rows=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,codes:[],category:'VFR'}).rows;
- assert.deepEqual(rows.map(r=>r.label),['MVFR CEILING','VFR RETURNS','MIST']);
- assert.equal(rows[2].tempo[0].label,'FOG');
+ assert.deepEqual(rows.map(r=>r.label),['MVFR CEILING','MIST','MVFR CEILING']);
+ assert.equal(rows[1].tempo[0].label,'FOG');
  assert.deepEqual(rows[0].metrics.map(m=>[m.text,m.category]),[['CIG 2,500 FT','MVFR'],['VIS >6 SM','VFR']]);
  assert.equal(rows[0].stamp,'16:00z–21:00z');
  assert.equal(rows[0].windLabel,'220 @ 11 G18 kts');
@@ -198,7 +198,7 @@ test('Dec 5 shows the quarter-mile TEMPO and both recovery steps before later st
  assert.equal(vfr.stamp,'18:00z');
  assert.equal(vfr.tone,'green');
  const stormRows=buildFutureWxEvents(tl,now('2026-12-05T18:05Z'),{available:true,codes:[],category:'VFR'}).rows;
- const [,possible,storms]=stormRows;
+ const [possible,storms]=stormRows;
  assert.equal(possible.probability,30);
  assert.equal(possible.stamp,'06 DEC 03:00z–06:00z');
  assert.equal(storms.stamp,'06 DEC 07:00z–12:00z');
@@ -223,8 +223,7 @@ test('Dec 5 1128Z retains active fog and nests the later thunderstorm chance wit
  assert.equal(nearby.chances[0].probability,30);
  assert.equal(nearby.chances[0].stamp,'06 DEC 02:00z–06:00z');
  assert.equal(nearby.chances[0].tone,'amber');
- const [continued, ,storms]=buildFutureWxEvents(tl,now('2026-12-05T15:30Z'),{available:true,codes:[],category:'VFR'}).rows;
- assert.equal(continued.label,'VFR CONTINUES');
+ const [,storms]=buildFutureWxEvents(tl,now('2026-12-05T15:30Z'),{available:true,codes:[],category:'VFR'}).rows;
  assert.equal(storms.stamp,'06 DEC 07:00z–17:00z');
  assert.equal(storms.label,'TSTMS WITH RAIN');
  assert.equal(storms.windLabel,'150 @ 12 G20 kts');
@@ -244,9 +243,9 @@ test('Dec 5 1502Z replays the observed IFR while the VFR forecast is already val
  assert.equal(rows[0].tone,'green');
  assert.deepEqual(rows.slice(1).map(r=>r.stamp),['06 DEC 01:00z–07:00z','06 DEC 07:00z–17:00z']);
  const confirmed=buildFutureWxEvents(tl,now('2026-12-05T18:10Z'),{...observed,category:'VFR'}).rows;
- assert.deepEqual(confirmed.map(r=>r.stamp),rows.map(r=>r.stamp));
- assert.equal(confirmed[0].label,'VFR CONTINUES');
- assert.equal(confirmed[0].tone,'green');
+ assert.deepEqual(confirmed.map(r=>r.stamp),[...rows.slice(1).map(r=>r.stamp),'06 DEC 17:00z']);
+ assert.equal(confirmed[2].label,'WIND CHANGE');
+ assert.ok(!confirmed.some(r=>r.label.startsWith('VFR')));
  assert.equal(buildFutureWxEvents(tl,n,{...observed,available:false}).rows[0].label,'VFR FORECAST');
 });
 
@@ -259,10 +258,25 @@ test('already-valid improvements also show MVFR or IFR without treating a condit
  assert.match(talk('16006KT 2SM OVC008 FM030900 15008KT P6SM -RA BKN060',n,observed).rows.at(-1).detail,/VFR RETURNS/);
 });
 
-test('a continuing recovery stops at the first conditional hazard without adding a fourth tile',()=>{
+test('no VFR tile when observed VFR, with later restrictions still on the timeline',()=>{
  const taf='16006KT 2SM OVC008 FM030400 16006KT P6SM SKC FM030500 16006KT P6SM SCT015 TEMPO 0306/0308 3SM BR BKN018 FM031000 16006KT 4SM -SHRA BKN020 FM031700 16006KT P6SM SCT040';
  const rows=talk(taf,'2026-12-03T05:30Z',{available:true,category:'VFR',codes:[]}).rows;
- assert.deepEqual(rows.map(r=>r.stamp),['04:00z–06:00z','06:00z–08:00z','10:00z']);
- assert.equal(rows[0].label,'VFR CONTINUES');
- assert.equal(rows[1].conditional,true);
+ assert.deepEqual(rows.map(r=>r.stamp),['06:00z–08:00z','10:00z']);
+ assert.equal(rows[0].conditional,true);
+});
+
+test('observed VFR keeps the quiet timeline empty but retains a genuine hazard in VFR',()=>{
+ const obs={available:true,category:'VFR',codes:[]};
+ assert.deepEqual(talk(base,undefined,obs),{rows:[],empty:'NO SIGNIFICANT CHANGE IN WINDOW'});
+ const rows=talk(base+' FM030400 16006KT 3SM BR BKN018 FM030700 17014G28KT P6SM BKN070',undefined,obs).rows;
+ assert.equal(rows.at(-1).label,'WIND CHANGE');
+ assert.doesNotMatch(rows.at(-1).detail,/VFR RETURNS/);
+});
+
+test('with below-VFR observations, the next VFR return remains within the chronological three-tile cap',()=>{
+ const taf='16006KT 1/2SM FG OVC003 FM030400 16006KT 2SM -RA OVC008 FM030500 19012G22KT 3SM -RA BKN018 FM030600 16006KT 2SM -SN OVC007 FM030700 16006KT P6SM SCT040';
+ const rows=talk(taf,undefined,{available:true,category:'LIFR',codes:['FG']}).rows;
+ assert.equal(rows.length,3);
+ assert.equal(rows.at(-1).label,'VFR RETURNS');
+ assert.deepEqual(rows.map(r=>r.stamp),['04:00z','05:00z','07:00z']);
 });
