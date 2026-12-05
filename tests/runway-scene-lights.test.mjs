@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {runwayPattern,runwayLampPosition,runwayLampProfile,modelRunwayFt,screenLamps} from '../app/runwaySceneLights.ts';
+import {edgeDistanceContrast,runwayPattern,runwayLampPosition,runwayLampProfile,modelRunwayFt,screenLamps} from '../app/runwaySceneLights.ts';
 test('edge spacing, caution colors and directional end/threshold cues',()=>{
  const lamps=runwayPattern(modelRunwayFt);
  const edges=lamps.filter(l=>l.kind==='edge'&&l.cross===1);
@@ -72,4 +72,33 @@ test('TDZ center lamps converge through the nearest painted pair and use the ima
    }
   }
  }
+});
+
+
+test('distant edge cores gain contrast without adding lights or changing fog, rain, and snow',()=>{
+ const day={night:0,nightActive:false,category:'MVFR',foggy:false,wet:false,snow:false,vis:8,intensity:'moderate'};
+ const normal=runwayLampProfile(day);
+ const edge=screenLamps.filter(l=>l.kind==='edge'&&l.cross===1);
+ assert.equal(edge.at(-1).distance,9900);
+ assert.equal(edgeDistanceContrast(edge.at(-1),normal),1);
+ assert.equal(edgeDistanceContrast(edge.find(l=>l.distance===4300),normal),0);
+ assert.equal(edgeDistanceContrast(lampAt(6000),normal)>0,true);
+ function lampAt(d){return edge.find(l=>l.distance>=d);}
+ assert.ok(screenLamps.filter(l=>l.kind!=='edge').every(l=>edgeDistanceContrast(l,normal)===0));
+ for(const adverse of [{foggy:true,vis:.25},{wet:true},{snow:true},{vis:3}])
+  assert.equal(edgeDistanceContrast(edge.at(-1),runwayLampProfile({...day,...adverse})),0);
+});
+
+
+test('far-end artwork lines the terminal amber pairs up with the red end row',()=>{
+ const end=screenLamps.filter(l=>l.kind==='end').map(runwayLampPosition);
+ assert.ok(end.every(l=>Math.abs(l.y-539)<.001));
+ const right=screenLamps.filter(l=>l.kind==='edge'&&l.cross===1).map(runwayLampPosition);
+ assert.ok(right.slice(1).every((lamp,i)=>lamp.y<right[i].y&&lamp.x<right[i].x));
+ assert.ok(right.at(-1).y>539&&right.at(-1).y<539.2);
+ assert.ok(Math.abs(right.at(-1).x-end.at(-1).x)<1);
+ const near=runwayLampPosition({kind:'edge',distance:2900,cross:1,color:'white'});
+ assert.equal(near.y,535+146000/(2900+290));
+ const tdz=runwayLampPosition({kind:'tdz',distance:3000,cross:-41/75,color:'white'});
+ assert.equal(tdz.y,535+146000/(3000+290));
 });

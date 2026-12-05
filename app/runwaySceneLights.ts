@@ -38,8 +38,19 @@ export const runwayArt={width:1672,height:941,vanishingX:839,vanishingY:535} as 
 // Image-space centers measured from the closest visible pair on the
 // shared runway plate. The other weather plates use the same runway crop.
 const nearTouchdownPaint={left:708,right:967,y:578} as const;
+const paintedFarEndY=539;
+const farProjectionStart=3000;
+const nominalDepth=(distance:number)=>146_000/(distance+290);
+function runwayArtDepth(distance:number){
+  const depth=nominalDepth(distance);
+  const start=nominalDepth(farProjectionStart), finish=nominalDepth(modelRunwayFt);
+  const t=Math.max(0,Math.min(1,(start-depth)/(start-finish)));
+  // Fit the far edge and red end row to the visible pavement on the generic
+  // photo. Keep the near runway/TDZ geometry and modeled spacing unchanged.
+  return depth-(runwayArt.vanishingY+finish-paintedFarEndY)*t*t*(3-2*t);
+}
 export function runwayLampPosition(lamp:GeometryLamp){
-  const depth=146_000/(lamp.distance+290);
+  const depth=runwayArtDepth(lamp.distance);
   const y=runwayArt.vanishingY+depth;
   if(lamp.kind==="tdz"){
     const edge=lamp.cross<0?nearTouchdownPaint.left:nearTouchdownPaint.right;
@@ -72,9 +83,16 @@ export function runwayLampProfile(w:Weather){
     wet?Math.max(1600,Math.min(8000,(vis??3)*5280*.55))*severity:
     restricted&&vis!==null&&vis<=5?Math.max(2200,Math.min(10000,vis*3600)):12000;
   // This is an illustrative exposure setting, not the real HIRL intensity step.
-  return {range,wet,fog,snow, mode:fog?"fog":snow?"snow":wet?"rain":restricted?"non-vfr":weather?"weather":"night",
+  return {range,wet,fog,snow,clearDistance:(vis??0)>5, mode:fog?"fog":snow?"snow":wet?"rain":restricted?"non-vfr":weather?"weather":"night",
     strength:restricted?1.18:weather?1.04:.78+night*.18,
     bloom:fog?2.6:snow?2.05:wet?1.8:restricted?1.8:1.35};
+}
+// Preserve visibility attenuation in obscuration. Only resolve distant edge
+// lights a little more strongly when the artwork shows the full runway.
+export function edgeDistanceContrast(lamp:GeometryLamp,profile:NonNullable<ReturnType<typeof runwayLampProfile>>){
+  if(lamp.kind!=="edge"||profile.fog||profile.wet||profile.snow||!profile.clearDistance)return 0;
+  const t=Math.max(0,Math.min(1,(lamp.distance-4300)/5000));
+  return t*t*(3-2*t);
 }
 const screenLamps=runwayPattern(modelRunwayFt,true,true).filter(l=>{
   const {x,y}=runwayLampPosition(l);

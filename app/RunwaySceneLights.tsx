@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { runwayArt, runwayArtCrop, runwayLampPosition, runwayLampProfile, screenLamps, type LampColor } from "./runwaySceneLights";
+import { edgeDistanceContrast, runwayArt, runwayArtCrop, runwayLampPosition, runwayLampProfile, screenLamps, type LampColor } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
 
 const colors:Record<LampColor,[string,string]>={
@@ -47,15 +47,16 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       // without raising the far end out of the weather or changing lamp positions.
       const foreground=Math.max(0,1-l.distance/(profile.fog?3300:5100));
       const gain=1+(profile.fog?8.2:profile.snow?1.9:profile.wet?1.75:1.05)*foreground;
-      const attenuation=Math.min(.99,transmission*gain*(l.kind==="tdz"?.92:1));
+      const farEdge=edgeDistanceContrast(l,profile);
+      const attenuation=Math.min(.99,transmission*gain*(l.kind==="tdz"?.92:1)*(1+.62*farEdge));
       const spacing=l.kind==="center"?p.depth*50/(l.distance+340):Infinity;
       const size=Math.min(3.25,Math.max(.32,.28+p.depth*.017),Math.max(.2,spacing*(profile.fog?.46:.27)))*(l.kind==="edge"?1.24:l.kind==="end"?.72:l.kind==="tdz"?.63:1)*(profile.fog?1.45:1);
-      const brightSize=size*(1+foreground*(l.kind==="edge"?.37:.38));
+      const brightSize=size*(1+foreground*(l.kind==="edge"?.37:.38)+.27*farEdge);
       const glow=brightSize*(3.15+profile.bloom)*(l.kind==="edge"?1.35:1);
       const fogGlow=profile.fog&&foreground>.12;
       const [color]=colors[l.color];
       const x=marker(p.x),y=marker(p.y);
-      return <g key={i} opacity={marker(attenuation)} data-lamp={l.kind} data-color={l.color}>
+      return <g key={i} opacity={marker(attenuation)} data-lamp={l.kind} data-color={l.color} data-far-edge={farEdge>0?marker(farEdge):undefined}>
         {profile.wet&&l.kind!=="tdz"&&l.color==="white"&&l.distance<2600&&<ellipse cx={x} cy={marker(y+size*3)}
           rx={marker(size*.8)} ry={marker(size*4)} fill="url(#scene-lamp-wet)"/>}
         {l.kind==="edge"&&foreground>.20&&<ellipse cx={x} cy={marker(y+brightSize*.7)}
