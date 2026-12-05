@@ -217,7 +217,8 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       const recovery=rows.filter(r=>r.start>=parent.until&&r.start<next.start&&!r.conditional&&!r.codes.length&&
         !r.windSignificant&&/^(?:MVFR CEILING|VFR RETURNS)$/.test(r.label))
         .sort((a,b)=>a.start-b.start).slice(0,2);
-      if(recovery.length&&recovery.some(r=>!chosen.includes(r)))parent.recovery=recovery.filter(r=>!chosen.includes(r));
+      if(recovery.length&&recovery.some(r=>!chosen.includes(r)))parent.recovery=recovery.filter(r=>!chosen.includes(r)).map(r=>r.label==="MVFR CEILING"
+        ?{...r,stamp:futureWxTime(r.start,now,r.until)}:r);
     }
     return {rows:chosen,empty:null};
   }

@@ -45,7 +45,7 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
           <span className="future-wx-detail"><b>TEMPO {t.label}</b>{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
         </div>)}
       </div>
-      {r.recovery?.map(step=><div className="future-wx-recovery future-wx-detail" key={step.id}>
+      {r.recovery?.map(step=><div className="future-wx-recovery future-wx-detail" data-category={step.label.startsWith("MVFR")?"MVFR":"VFR"} key={step.id}>
         <span className="future-wx-stamp">{step.stamp}</span><span>{colorFlightCategory(step.label)}
         {step.label!=="VFR RETURNS"&&step.metrics?.filter(m=>m.category==="MVFR").map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
       </div>)}

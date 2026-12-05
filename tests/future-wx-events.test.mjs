@@ -192,7 +192,7 @@ test('Dec 5 keeps the quarter-mile TEMPO forecast and the recovery with both sto
  assert.deepEqual(fog.metrics.map(m=>[m.text,m.category]),[['CIG 300 FT','LIFR'],['VIS 2 SM','IFR']]);
  assert.equal(fog.tempo[0].stamp,'10:00z–14:00z');
  assert.deepEqual(fog.tempo[0].metrics.map(m=>[m.text,m.category]),[['VIS ¼ SM','LIFR']]);
- assert.deepEqual(fog.recovery.map(r=>[r.stamp,r.label]),[['16:00z','MVFR CEILING'],['18:00z','VFR RETURNS']]);
+ assert.deepEqual(fog.recovery.map(r=>[r.stamp,r.label]),[['16:00z–18:00z','MVFR CEILING'],['18:00z','VFR RETURNS']]);
  assert.equal(possible.probability,30);
  assert.equal(possible.stamp,'06 DEC 03:00z–06:00z');
  assert.equal(storms.stamp,'06 DEC 07:00z–12:00z');

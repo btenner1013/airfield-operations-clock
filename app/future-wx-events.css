@@ -2,18 +2,20 @@
 .future-wx-list { display: grid; gap: clamp(3px,.55vh,8px); margin-top: clamp(3px,.7vh,9px); min-width: 0; }
 .future-wx-event {
   --future-tone: #b9cfdd;
+  --future-edge: #a5b8c3;
   display: grid; grid-template-columns: minmax(0,24%) clamp(19px,1.5vw,31px) minmax(0,1fr); align-items: center;
   gap: clamp(5px,.5vw,10px); padding: clamp(2px,.43vh,6px) clamp(5px,.56vw,11px);
-  border: 1px solid color-mix(in srgb,var(--future-tone) 36%,transparent);
-  border-inline-start: 3px solid var(--future-tone); border-radius: 5px;
+  border: 2px solid var(--future-edge); border-radius: 6px;
+  box-shadow:0 0 5px color-mix(in srgb,var(--future-edge) 29%,transparent),
+    inset 0 0 4px color-mix(in srgb,var(--future-edge) 15%,transparent);
   background: color-mix(in srgb,var(--future-tone) 8%,transparent); color: var(--future-tone);
   font-family: Consolas,"Liberation Mono",monospace;
 }
-.future-wx-event[data-tone="blue"] { --future-tone: #73caff; }
-.future-wx-event[data-tone="amber"] { --future-tone: #ffd076; }
-.future-wx-event[data-tone="red"] { --future-tone: #ff938d; }
-.future-wx-event[data-tone="magenta"] { --future-tone: #ff9dd9; }
-.future-wx-event[data-tone="green"] { --future-tone: #87dcb1; }
+.future-wx-event[data-tone="blue"] { --future-edge: #4ab4ff; --future-tone: #73caff; }
+.future-wx-event[data-tone="amber"] { --future-edge: #ffcb58; --future-tone: #ffd076; }
+.future-wx-event[data-tone="red"] { --future-edge: #ff565c; --future-tone: #ff938d; }
+.future-wx-event[data-tone="magenta"] { --future-edge: #ff33ff; --future-tone: #ff9dd9; }
+.future-wx-event[data-tone="green"] { --future-edge: #00e789; --future-tone: #87dcb1; }
 .future-wx-icon { min-width: 0; display: grid; place-items: center; }
 .future-wx-icon .wx-pictogram { font-size: clamp(17px,1.55vw,30px); }
 .future-wx-wind { font-size: clamp(14px,1.28vw,24px); }
@@ -38,7 +40,7 @@
 .future-wx-category[data-category="IFR"],
 .future-wx-metric[data-category="IFR"] { color: #ff938d; font-weight: 800; }
 .future-wx-category[data-category="LIFR"],
-.future-wx-metric[data-category="LIFR"] { color: #ff9dd9; font-weight: 800; }
+.future-wx-metric[data-category="LIFR"] { color: #ff33ff; font-weight: 800; }
 
 .future-wx-category[data-category="VFR"] { color: #87dcb1; font-weight: 800; }
 
@@ -56,6 +58,16 @@
 .future-wx-tempo .future-wx-stamp { overflow-wrap:anywhere; }
 .future-wx-recovery {
   grid-template-columns:minmax(0,24%) minmax(0,1fr); column-gap:8px;
-  padding-inline:clamp(8px,.8vw,14px); line-height:1.15; opacity:.92;
+  padding:2px clamp(7px,.8vw,14px); line-height:1.15;
+  border:2px solid #4ab4ff; border-radius:5px;
+  background:color-mix(in srgb,#4ab4ff 9%,transparent);
+}
+.future-wx-recovery[data-category="VFR"] {
+  border-color:transparent; border-inline-start:2px solid #00e789;
+  background:transparent;
+}
+.future-wx-recovery .future-wx-stamp {
+  display:block;
+  overflow-wrap:anywhere;
 }
 .wxp-emoji { font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif; font-style:normal; }
