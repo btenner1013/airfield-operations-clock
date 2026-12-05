@@ -5,7 +5,7 @@ import "./new-year-fireworks.css";
 
 const seeds=Array.from({length:64},(_,i)=>{
   const jitter=Math.sin((i+4)*277.7)*1384.31;
-  return {angle:i*2.39996,speed:.47+(jitter-Math.floor(jitter))*.55,peak:i%7===0};
+  return {angle:i*2.39996,speed:.47+(jitter-Math.floor(jitter))*.55,peak:i%3===0};
 });
 function smokeTexture(night:boolean) {
   const sprite=document.createElement("canvas");sprite.width=64;sprite.height=64;
@@ -83,8 +83,8 @@ function rocket(ctx:CanvasRenderingContext2D,x:number,y:number,scale:number,t:nu
     ctx.lineWidth=Math.max(dim?1.55:2.25,scale*(peak?.037:.025));
     ctx.beginPath();ctx.moveTo(px-dx*tail,tipY);ctx.lineTo(px,py);ctx.stroke();
     if(peak){
-      ctx.globalAlpha=fade*.95;ctx.fillStyle="#fff8ed";
-      ctx.beginPath();ctx.arc(px,py,Math.max(1.15,scale*.018),0,Math.PI*2);ctx.fill();
+      ctx.globalAlpha=Math.min(1,fade*1.24);ctx.fillStyle="#fff8ed";
+      ctx.beginPath();ctx.arc(px,py,Math.max(1.36,scale*.021),0,Math.PI*2);ctx.fill();
     }
   }
   ctx.restore();
