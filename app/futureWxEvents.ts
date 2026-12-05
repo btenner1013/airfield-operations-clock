@@ -219,6 +219,43 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     parent.boardTop ||= child.boardTop;
     rows.splice(rows.indexOf(child),1);
   }
+  // Keep a confirmed recovery on the timeline until something actually changes.
+  // Adjacent quiet FM groups at the same category are one category window;
+  // a cloud-layer-only FM does not end today's recovery or start a new one.
+  const activeIndex=prevailing.findIndex(p=>isTafPeriodActive(p,now));
+  const activePeriod=prevailing[activeIndex];
+  if(activePeriod&&!activePeriod.weather.codes.length&&!llws(activePeriod.raw)){
+    const category=quality(activePeriod.weather,activePeriod.raw);
+    if(category!=="UNAVAILABLE"){
+      const quietSame=(p:typeof activePeriod)=>quality(p.weather,p.raw)===category&&!p.weather.codes.length&&!llws(p.raw);
+      let first=activeIndex, last=activeIndex;
+      while(first>0&&prevailing[first-1].toIso===prevailing[first].fromIso&&quietSame(prevailing[first-1]))first--;
+      const before=prevailing[first-1];
+      const beganWithRecovery=!!before&&before.toIso===prevailing[first].fromIso&&rank[quality(before.weather,before.raw)]>rank[category];
+      const existing=rows.find(r=>r.id===activePeriod.id);
+      const forecastImprovement=existing?.label===category+" FORECAST";
+      const confirmedImprovement=observed.available&&observed.category===category&&beganWithRecovery&&!existing;
+      const unverifiedImprovement=(!observed.available||!observed.category||observed.category==="UNAVAILABLE")&&beganWithRecovery&&!existing;
+      if(forecastImprovement||confirmedImprovement||unverifiedImprovement){
+        // Any surfaced weather/wind/conditional event marks the end of the quiet card.
+        const nextEvent=rows.reduce((earliest,r)=>r.start>now?Math.min(earliest,r.start):earliest,horizon);
+        while(last+1<prevailing.length&&prevailing[last].toIso===prevailing[last+1].fromIso&&
+          Date.parse(prevailing[last+1].fromIso)<nextEvent&&quietSame(prevailing[last+1]))last++;
+        const start=Math.max(validStart,Date.parse(prevailing[first].fromIso));
+        const until=Math.min(Date.parse(prevailing[last].toIso),nextEvent,horizon);
+        const stats=prevailing.slice(activeIndex,last+1).map(p=>futureWxMetrics(p.raw,p.weather.visibilitySm,p.weather.ceilingFt,p.weather.ceilingUnlimited));
+        const metrics=stats[0].map(metric=>stats.every(state=>state.some(m=>m.kind===metric.kind&&m.text===metric.text&&m.category===metric.category))
+          ?metric:{...metric,text:metric.kind+" VARIES",category:"UNAVAILABLE" as const});
+        const tone:FutureWxTone=category==="VFR"?"green":category==="MVFR"?"blue":category==="IFR"?"red":"magenta";
+        const summary={id:activePeriod.id,start,until,stamp:futureWxTime(start,now,until),
+          label:category+(confirmedImprovement?" CONTINUES":" FORECAST"),detail:metrics.map(m=>m.text).join(" · "),
+          tone,codes:[],theme:activePeriod.weather.skyCondition==="clear"?"clear" as const:"overcast" as const,
+          windIcon:false,metrics};
+        if(existing)Object.assign(existing,summary,{windLabel:last===activeIndex?existing.windLabel:undefined,windSignificant:last===activeIndex&&existing.windSignificant});
+        else rows.push(summary);
+      }
+    }
+  }
   // This is a timeline, not a hazard leaderboard. The separate WX ALERT
   // still surfaces qualifying hazards even when they fall past the third tile.
   const chosen=rows.sort((a,b)=>a.start-b.start||Number(!!a.conditional)-Number(!!b.conditional)).slice(0,3);

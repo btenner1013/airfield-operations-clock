@@ -197,7 +197,8 @@ test('Dec 5 shows the quarter-mile TEMPO and both recovery steps before later st
  assert.equal(mvfr.tone,'blue');
  assert.equal(vfr.stamp,'18:00z');
  assert.equal(vfr.tone,'green');
- const [,possible,storms]=buildFutureWxEvents(tl,now('2026-12-05T16:05Z')).rows;
+ const stormRows=buildFutureWxEvents(tl,now('2026-12-05T18:05Z'),{available:true,codes:[],category:'VFR'}).rows;
+ const [,possible,storms]=stormRows;
  assert.equal(possible.probability,30);
  assert.equal(possible.stamp,'06 DEC 03:00z–06:00z');
  assert.equal(storms.stamp,'06 DEC 07:00z–12:00z');
@@ -222,7 +223,8 @@ test('Dec 5 1128Z retains active fog and nests the later thunderstorm chance wit
  assert.equal(nearby.chances[0].probability,30);
  assert.equal(nearby.chances[0].stamp,'06 DEC 02:00z–06:00z');
  assert.equal(nearby.chances[0].tone,'amber');
- const [,storms]=buildFutureWxEvents(tl,now('2026-12-05T15:30Z'),{available:true,codes:[],category:'VFR'}).rows;
+ const [continued, ,storms]=buildFutureWxEvents(tl,now('2026-12-05T15:30Z'),{available:true,codes:[],category:'VFR'}).rows;
+ assert.equal(continued.label,'VFR CONTINUES');
  assert.equal(storms.stamp,'06 DEC 07:00z–17:00z');
  assert.equal(storms.label,'TSTMS WITH RAIN');
  assert.equal(storms.windLabel,'150 @ 12 G20 kts');
@@ -237,11 +239,15 @@ test('Dec 5 1502Z replays the observed IFR while the VFR forecast is already val
  const {rows}=buildFutureWxEvents(tl,n,observed);
  assert.equal(rows.length,3);
  assert.equal(rows[0].label,'VFR FORECAST');
- assert.equal(rows[0].stamp,'16:00z–18:00z');
+ assert.equal(rows[0].stamp,'05 DEC 16:00z–06 DEC 01:00z');
+ assert.match(rows[0].detail,/CIG VARIES/);
  assert.equal(rows[0].tone,'green');
  assert.deepEqual(rows.slice(1).map(r=>r.stamp),['06 DEC 01:00z–07:00z','06 DEC 07:00z–17:00z']);
- assert.ok(!buildFutureWxEvents(tl,n,{...observed,category:'VFR'}).rows.some(r=>r.label==='VFR FORECAST'));
- assert.ok(!buildFutureWxEvents(tl,n,{...observed,available:false}).rows.some(r=>r.label==='VFR FORECAST'));
+ const confirmed=buildFutureWxEvents(tl,now('2026-12-05T18:10Z'),{...observed,category:'VFR'}).rows;
+ assert.deepEqual(confirmed.map(r=>r.stamp),rows.map(r=>r.stamp));
+ assert.equal(confirmed[0].label,'VFR CONTINUES');
+ assert.equal(confirmed[0].tone,'green');
+ assert.equal(buildFutureWxEvents(tl,n,{...observed,available:false}).rows[0].label,'VFR FORECAST');
 });
 
 test('already-valid improvements also show MVFR or IFR without treating a conditional group as recovery',()=>{
@@ -251,4 +257,12 @@ test('already-valid improvements also show MVFR or IFR without treating a condit
  assert.equal(talk('16006KT P6SM BKN006',n,observed).rows[0].label,'IFR FORECAST');
  assert.equal(talk('16006KT 1/4SM OVC003 TEMPO 0305/0307 P6SM SKC',n,observed).rows.length,0);
  assert.match(talk('16006KT 2SM OVC008 FM030900 15008KT P6SM -RA BKN060',n,observed).rows.at(-1).detail,/VFR RETURNS/);
+});
+
+test('a continuing recovery stops at the first conditional hazard without adding a fourth tile',()=>{
+ const taf='16006KT 2SM OVC008 FM030400 16006KT P6SM SKC FM030500 16006KT P6SM SCT015 TEMPO 0306/0308 3SM BR BKN018 FM031000 16006KT 4SM -SHRA BKN020 FM031700 16006KT P6SM SCT040';
+ const rows=talk(taf,'2026-12-03T05:30Z',{available:true,category:'VFR',codes:[]}).rows;
+ assert.deepEqual(rows.map(r=>r.stamp),['04:00z–06:00z','06:00z–08:00z','10:00z']);
+ assert.equal(rows[0].label,'VFR CONTINUES');
+ assert.equal(rows[1].conditional,true);
 });
