@@ -136,7 +136,7 @@ function rematchPrecipitation(rows:Weather["forecast"], samples:Weather["forecas
 
 export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weather {
   const incomingForecast=result.weather.forecast;
-  const merged={...previous,...result.weather,currentOpsWeather:result.feedReached?result.weather.currentOpsWeather:null};
+  const merged={...previous,...result.weather,rvrObservations:result.feedReached?result.weather.rvrObservations:undefined,currentOpsWeather:result.feedReached?result.weather.currentOpsWeather:null};
   if(!result.modelValid) preserve(merged,previous,MODEL_KEYS);
   const reference=Date.parse(result.weather.lastRefreshAttemptIso||"")||Date.now();
   merged.runwayOperations=mergeRunwayOperations(previous.runwayOperations,result.weather.runwayOperations,reference,result.feedReached);

@@ -1,3 +1,4 @@
+import type { RvrObservation } from "./runwayVisualRange";
 import type { WindShearReport } from "./windShear";
 import type { WeatherAlertSourceContext } from "./weatherAlertPlacement";
 import type { ReportedTemperature } from "./reportedTemperature";
@@ -31,6 +32,7 @@ export type FeedStatus = "OK" | "DEGRADED" | "OFFLINE";
 export type WeatherRequestStatus = "IDLE" | "REFRESHING" | "ERROR";
 
 export type Weather = {
+  rvrObservations?:RvrObservation[];
   currentOpsWeather?:CurrentOpsWeatherSnapshot|null;
   lastReportedTemperature?:ReportedTemperature|null;
   windShearReport?:WindShearReport|null;

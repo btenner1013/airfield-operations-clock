@@ -6,7 +6,7 @@ import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } 
 export type FutureWxTone = "blue"|"amber"|"red"|"magenta"|"green"|"neutral";
 type RestrictiveCategory = "MVFR"|"IFR"|"LIFR";
 type ForecastMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory|"VFR"|"UNAVAILABLE" };
-export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; priority:number; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; recovery?:FutureWxEvent[]; probability?:number; } & {until:number};
+export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; priority:number; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; recovery?:FutureWxEvent[]; probability?:number; } & {until:number};
 const hour=3600000;
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
@@ -205,9 +205,24 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     base.boardTop ||= child.boardTop;
     rows.splice(rows.indexOf(child),1);
   }
+  // Keep a later-starting chance of thunderstorms within its prevailing
+  // vicinity-thunderstorm window. Never fold chances across an FM boundary.
+  for(const child of [...rows]) {
+    if(child.probability===undefined||!child.codes.some(code=>/^[+-]?TS/.test(code)))continue;
+    const parent=rows.find(row=>!row.conditional&&row.start<child.start&&row.until>=child.until&&row.codes.includes("VCTS"));
+    if(!parent)continue;
+    (parent.chances??=[]).push(child);
+    parent.priority=Math.max(parent.priority,child.priority);
+    parent.boardTop ||= child.boardTop;
+    rows.splice(rows.indexOf(child),1);
+  }
   const lead=rows.find(r=>r.boardTop);
   const prevailingPair=lead?.conditional?rows.find(r=>!r.conditional&&r.start===lead.start&&r.codes.length):undefined;
   const pinned=lead?(prevailingPair?[lead,prevailingPair]:[lead]):[];
+  // An active, visibility-restricting fog window with a worsening TEMPO
+  // belongs ahead of overnight weather even when both storm rows rank higher.
+  const activeFog=rows.find(row=>!row.conditional&&row.start<=now&&row.codes.some(fogCode)&&row.tempo?.length);
+  if(activeFog&&!pinned.includes(activeFog))pinned.push(activeFog);
   const choices=rows.filter(r=>!pinned.includes(r)).sort((a,b)=>b.priority-a.priority||a.start-b.start);
   const chosen=[...pinned,...choices.slice(0,3-pinned.length)].sort((a,b)=>a.start-b.start||Number(!!a.conditional)-Number(!!b.conditional));
   if(chosen.length){

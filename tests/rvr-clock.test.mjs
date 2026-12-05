@@ -1,0 +1,20 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseRunwayVisualRange,readRvrObservations,currentRvr} from '../app/runwayVisualRange.ts';
+const time=Date.parse('2026-12-05T13:00:00Z');
+const source={
+ metar:'METAR KMEM 051154Z 00000KT 1/8SM R36L/1200V1400FT FG VV001 A3008',
+ metarObservedZ:'2026-12-05T11:54:00Z',metarFetchStatus:'WARN_SOURCE',
+ atisText:'MEM ATIS INFO N 1254Z. 00000KT 1/8SM R36L/1000V1400FT FG VV001 A3010. ADVS YOU HAVE INFO N.',
+ atisObservedZ:'2026-12-05T12:54:00Z',atisReportIdentity:'N:1254Z',atisFetchStatus:'OK',atisSourceIsCurrent:true};
+test('ATIS wins with latest explicit RVR despite degraded METAR',()=>{
+ assert.deepEqual(currentRvr(readRvrObservations(source),time),[{runway:'36L',range:'1,000–1,400 FT',source:'ATIS',time:Date.parse(source.atisObservedZ)}]);
+ assert.deepEqual(currentRvr(readRvrObservations(source),time+54*60000),[]);
+ for(const fix of [{atisSourceIsCurrent:false},{atisReportIdentity:'M:1254Z'},{atisText:source.atisText.replace('1000V1400FT','1200V0900FT')},{atisText:source.atisText.replace('FG','FG RVRNO')}])assert.deepEqual(currentRvr(readRvrObservations({...source,...fix}),time),[]);
+});
+test('SPECI source label and bounds survive decoding; stale whole readings vanish',()=>{
+ const a=readRvrObservations({metar:'SPECI KMEM 051253Z R09/M0600VP3000FT R36L/P6000FT RMK R36R/1200FT',metarObservedZ:'2026-12-05T12:53Z',metarFetchStatus:'OK'});
+ assert.deepEqual(currentRvr(a,time).map(r=>[r.source,r.runway,r.range]),[['SPECI','09','<600–>3,000 FT'],['SPECI','36L','>6,000 FT']]);
+ assert.deepEqual(currentRvr(a,time+70*60000),[]);
+ assert.deepEqual(parseRunwayVisualRange('R36L/1200FT R36L/1500FT R36R/1300FT'),[{runway:'36R',range:'1,300 FT'}]);
+});

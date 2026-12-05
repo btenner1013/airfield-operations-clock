@@ -55,6 +55,7 @@
   align-items:center; column-gap:inherit; min-width:0;
 }
 .future-wx-tempo { border-top:1px solid #ffffff25; padding-top:3px; }
+.future-wx-chance b { color:#ffc76a; }
 .future-wx-tempo .future-wx-stamp { overflow-wrap:anywhere; }
 .future-wx-recovery {
   grid-template-columns:minmax(0,24%) minmax(0,1fr); column-gap:8px;
@@ -63,8 +64,8 @@
   background:color-mix(in srgb,#4ab4ff 9%,transparent);
 }
 .future-wx-recovery[data-category="VFR"] {
-  border-color:transparent; border-inline-start:2px solid #00e789;
-  background:transparent;
+  border-color:#00e789;
+  background:color-mix(in srgb,#00e789 8%,transparent);
 }
 .future-wx-recovery .future-wx-stamp {
   display:block;

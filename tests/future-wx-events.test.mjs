@@ -200,3 +200,25 @@ test('Dec 5 keeps the quarter-mile TEMPO forecast and the recovery with both sto
  assert.deepEqual(storms.metrics.map(m=>[m.text,m.category]),[['CIG 4,000 FT','VFR'],['VIS 4 SM','MVFR']]);
  assert.ok(buildFutureWxEvents(tl,now('2026-12-05T14:00Z')).rows.every(r=>!r.tempo?.length));
 });
+
+test('Dec 5 1128Z retains active fog and nests the later thunderstorm chance without losing recovery',()=>{
+ const taf='TAF KMEM 051128Z 0512/0618 25004KT 2SM BR BCFG BKN004 TEMPO 0512/0515 1/4SM FG VV003 FM051500 17003KT P6SM SCT004 SCT015 FM051700 16005KT P6SM SCT015 BKN040 OVC200 FM060100 13007KT P6SM -SHRA VCTS SCT035CB BKN200 PROB30 0602/0606 3SM -TSRA BKN035CB FM060700 15012G20KT 4SM TSRA SCT008 OVC015CB FM061700 20014G22KT P6SM SCT020';
+ const time=now('2026-12-05T13:00Z'), tl=parseStructuredTaf(taf,new Date(time));
+ const {rows}=buildFutureWxEvents(tl,time,{available:true,codes:['BR','BCFG'],category:'LIFR'});
+ assert.equal(rows.length,3);
+ const [fog,nearby,storms]=rows;
+ assert.equal(fog.stamp,'12:00z–15:00z');
+ assert.equal(fog.metrics[0].text,'CIG 400 FT');
+ assert.equal(fog.tempo[0].metrics.find(m=>m.kind==='VIS').text,'VIS ¼ SM');
+ assert.deepEqual(fog.recovery.map(r=>[r.stamp,r.label]),[['15:00z','VFR RETURNS']]);
+ assert.equal(nearby.stamp,'06 DEC 01:00z–07:00z');
+ assert.deepEqual(nearby.codes,['-SHRA','VCTS']);
+ assert.equal(nearby.chances[0].probability,30);
+ assert.equal(nearby.chances[0].stamp,'06 DEC 02:00z–06:00z');
+ assert.equal(nearby.chances[0].tone,'amber');
+ assert.equal(storms.stamp,'06 DEC 07:00z–17:00z');
+ assert.equal(storms.label,'TSTMS WITH RAIN');
+ assert.equal(storms.windLabel,'150 @ 12 G20 kts');
+ const crossing=parseStructuredTaf(taf.replace('PROB30 0602/0606','PROB30 0602/0608'),new Date(time));
+ assert.ok(buildFutureWxEvents(crossing,time).rows.every(row=>!row.chances?.length));
+});

@@ -44,6 +44,16 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
           <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={t.theme} codes={t.codes}/></span>
           <span className="future-wx-detail"><b>TEMPO {t.label}</b>{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
         </div>)}
+        {r.chances?.map(chance=><div className="future-wx-tempo future-wx-chance" key={chance.id}>
+          <span className="future-wx-stamp">{chance.stamp}</span>
+          <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={chance.theme} codes={chance.codes}/></span>
+          <span className="future-wx-detail"><b>{chance.probability}% CHANCE OF {chance.label.replace(/^PSBL /,"")}</b>
+            {chance.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
+            {chance.detail.split(" · ").filter(part=>part!=="PROB"+chance.probability).map((part,index)=>{
+              const metric=chance.metrics?.find(m=>m.text===part);
+              return <Fragment key={index}> · {metric?metricPart(metric):colorFlightCategory(part)}</Fragment>;
+            })}</span>
+        </div>)}
       </div>
       {r.recovery?.map(step=><div className="future-wx-recovery future-wx-detail" data-category={step.label.startsWith("MVFR")?"MVFR":"VFR"} key={step.id}>
         <span className="future-wx-stamp">{step.stamp}</span><span>{colorFlightCategory(step.label)}
