@@ -31,6 +31,7 @@ import RunwayPlacement from "./RunwayPlacement";
 import { markRunwayOperationsLastKnown, normalizeRunwayOperations } from "./runwayOperations";
 import WeatherIcon from "./WeatherIcon";
 import FutureWxCard from "./FutureWxCard";
+import { readHourlyTemperatures, eventTemperatureF } from "./forecastTemperature";
 import SantaFlyby from "./SantaFlyby";
 import RunwaySceneLights from "./RunwaySceneLights";
 import { santaInSeason } from "./santaSeason";
@@ -193,7 +194,7 @@ async function getModelWeather(signal?:AbortSignal):Promise<Weather> {
   const modelWindToken=windSpeedKt===0?"00000KT":`${String(normalizedDirection).padStart(3,"0")}${String(windSpeedKt).padStart(2,"0")}KT`;
   const currentWind=parseStandardWind(modelWindToken,"MODEL",currentIso)??FALLBACK_WIND;
   const solarDays:SolarDay[]=j.daily.time.map((seconds:number,i:number)=>({date:dateKey(new Date(Number(seconds)*1000),CONFIG.timeZone),sunriseLocal:tm(j.daily.sunrise[i]),sunsetLocal:tm(j.daily.sunset[i])}));
-  return {modelObsIso:currentIso,temperatureF:Math.round(j.current.temperature_2m),feelsLikeF:Math.round(j.current.apparent_temperature),...mapped,currentWind,humidity:Math.round(j.current.relative_humidity_2m),sunriseLocal:solarDays[0]?.sunriseLocal||"--:--",sunsetLocal:solarDays[0]?.sunsetLocal||"--:--",solarDays,observationTime:currentIso,forecast,operationalWeather:null,currentLightning:{...NO_LIGHTNING},tafHazards:[],wxAlertText:"",wxAlertTone:"none",wxAlertPulse:false,wxAlertFlash:false,wxAlertVisible:false,birdRisk:"UNAVAILABLE",birdBasis:"—",birdUpdated:"—",source:"MODEL",cloudCoverage:coverageFromCondition(mapped.condition),cloudBaseFt:null,visibilitySm:null,phenomena:mapped.phenomena,metarObsIso:null,tafIssueIso:null,tafValidStartIso:null,tafValidEndIso:null,metarFetchStatus:"UNKNOWN",tafFetchStatus:"UNKNOWN",bwcFetchStatus:"UNKNOWN",feedStatus:"DEGRADED",requestStatus:"IDLE",lastRefreshAttemptIso:null,lastRefreshSuccessIso:null,feedError:null};
+  return {modelObsIso:currentIso,modelHourlyTemperatures:readHourlyTemperatures(j.hourly.time,j.hourly.temperature_2m),temperatureF:Math.round(j.current.temperature_2m),feelsLikeF:Math.round(j.current.apparent_temperature),...mapped,currentWind,humidity:Math.round(j.current.relative_humidity_2m),sunriseLocal:solarDays[0]?.sunriseLocal||"--:--",sunsetLocal:solarDays[0]?.sunsetLocal||"--:--",solarDays,observationTime:currentIso,forecast,operationalWeather:null,currentLightning:{...NO_LIGHTNING},tafHazards:[],wxAlertText:"",wxAlertTone:"none",wxAlertPulse:false,wxAlertFlash:false,wxAlertVisible:false,birdRisk:"UNAVAILABLE",birdBasis:"—",birdUpdated:"—",source:"MODEL",cloudCoverage:coverageFromCondition(mapped.condition),cloudBaseFt:null,visibilitySm:null,phenomena:mapped.phenomena,metarObsIso:null,tafIssueIso:null,tafValidStartIso:null,tafValidEndIso:null,metarFetchStatus:"UNKNOWN",tafFetchStatus:"UNKNOWN",bwcFetchStatus:"UNKNOWN",feedStatus:"DEGRADED",requestStatus:"IDLE",lastRefreshAttemptIso:null,lastRefreshSuccessIso:null,feedError:null};
 }
 function isOpsBoardWeather(value:unknown):value is OpsBoardWeather { return !!value&&typeof value==="object"&&(typeof (value as OpsBoardWeather).metar==="string"||typeof (value as OpsBoardWeather).taf==="string"); }
 function upstreamStatus(value:string|undefined) { return (value||"UNKNOWN").trim().toUpperCase(); }
@@ -792,6 +793,7 @@ export default function Home() {
         </article>
         {!debugFutureWeather&&!debugAlert ? (
           <FutureWxCard rows={wxEvents.rows} empty={wxEvents.empty}
+            temperatureAt={row=>eventTemperatureF(weather.modelHourlyTemperatures,weather.modelObsIso,row,now.getTime())}
             retained={wxEvents.rows.length>0&&(weather.tafFetchStatus!=="OK"||feed==="OFFLINE")} nightAt={iso=>isNightAt(iso,solar.sunrise,solar.sunset)} />
         ) : (() => {
           const hasHazard=alertSegments.length>0;

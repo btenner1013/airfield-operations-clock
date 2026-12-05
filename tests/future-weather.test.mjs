@@ -211,3 +211,17 @@ test("the forecast row reads its probability from the winning group",()=>{
   const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
   assert.match(page,/const precipText=formatForecastProbability\(f\.operationalWeather\?\.probability,f\.precipitationProbability\);/);
 });
+
+import {readHourlyTemperatures,eventTemperatureF} from '../app/forecastTemperature.ts';
+test('estimated temperature belongs to each tile time, including overnight and fractional hours',()=>{
+ const now=Date.parse('2026-12-05T18:00Z'), seven=Date.parse('2026-12-06T07:00Z');
+ const samples=readHourlyTemperatures([now/1000,seven/1000,seven/1000+3600],[66.8,58,62]);
+ const ref=new Date(now).toISOString();
+ assert.equal(eventTemperatureF(samples,ref,{start:seven,until:seven+3600000},now),58);
+ assert.equal(eventTemperatureF(samples,ref,{start:seven+1800000,until:seven+3600000},now),60);
+ assert.equal(eventTemperatureF(samples,ref,{start:now-3600000,until:now+3600000},now),67);
+ assert.equal(eventTemperatureF(samples,ref,{start:now+3600000,until:seven},now),null);
+ assert.equal(eventTemperatureF(samples,new Date(now-4*3600000).toISOString(),{start:seven,until:seven+3600000},now),null);
+ assert.equal(eventTemperatureF(samples,ref,{start:now-3600000,until:now},now),null);
+ assert.deepEqual(readHourlyTemperatures([now/1000,seven/1000],[null,0]),[{timeMs:seven,fahrenheit:0}]);
+});

@@ -15,8 +15,8 @@ function metricPart(metric:NonNullable<FutureWxEvent["metrics"]>[number]){
     title={metric.category==="UNAVAILABLE"?undefined:metric.category}>{metric.text}</span>;
 }
 
-export default function FutureWxCard({rows,empty,retained,nightAt}:{
-  rows:FutureWxEvent[]; empty:string|null; retained:boolean; nightAt:(iso:string)=>boolean
+export default function FutureWxCard({rows,empty,retained,nightAt,temperatureAt}:{
+  rows:FutureWxEvent[]; empty:string|null; retained:boolean; nightAt:(iso:string)=>boolean; temperatureAt:(row:FutureWxEvent)=>number|null
 }) {
   const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0),0);
   return <article className="forecast-card panel future-wx-card">
@@ -25,7 +25,7 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
       {retained&&<b className="future-wx-retained">LAST AVAILABLE</b>}
     </div>
     <div className="future-wx-list" data-density={lines>3?"compact":undefined}>
-      {rows.map(r=><Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-board-hazard={r.boardTop||undefined}>
+      {rows.map(r=>{const estimate=temperatureAt(r);return <Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-board-hazard={r.boardTop||undefined}>
         <span className="future-wx-stamp">{r.stamp.split("–").map((part,index)=><span key={index}>{index?"–":""}{colorFlightCategory(part)}</span>)}</span>
         <span className="future-wx-icon" aria-hidden="true">
           {r.windIcon?<span className="future-wx-wind">💨</span>:<WeatherIcon condition={r.theme} codes={r.codes} night={nightAt(new Date(r.start).toISOString())}/>}
@@ -40,6 +40,10 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
             })}
           </span>}
         </div>
+        <strong className="future-wx-est-temperature" title={estimate===null?"Forecast temperature unavailable":"Estimated temperature at the start of this forecast window, or the current hour if already active"}
+          aria-label={estimate===null?"Estimated temperature unavailable":`Estimated ${estimate} degrees Fahrenheit`}>
+          {estimate===null?"—":<><small>~</small>{estimate}<small>°F</small></>}
+        </strong>
         {r.tempo?.map(t=><div className="future-wx-tempo" key={t.id}>
           <span className="future-wx-stamp">{t.stamp}</span>
           <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={t.theme} codes={t.codes}/></span>
@@ -56,7 +60,7 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
             })}</span>
         </div>)}
       </div>
-      </Fragment>)}
+      </Fragment>})}
       {empty&&<div className="forecast-empty">{empty}</div>}
     </div>
   </article>;

@@ -84,7 +84,7 @@ export function classifyTafFreshness(times:TafTimes, nowMs:number):TafFreshness 
 
 const METAR_KEYS:(keyof Weather)[]=["temperatureF","condition","description","operationalWeather","observationTime","source","cloudCoverage","cloudBaseFt","visibilitySm","phenomena","metarObsIso","rawMetar"];
 const TAF_KEYS:(keyof Weather)[]=["forecast","tafHazards","tafIssueIso","tafValidStartIso","tafValidEndIso","rawTaf"];
-const MODEL_KEYS:(keyof Weather)[]=["feelsLikeF","humidity","modelObsIso","sunriseLocal","sunsetLocal","solarDays"];
+const MODEL_KEYS:(keyof Weather)[]=["feelsLikeF","humidity","modelObsIso","modelHourlyTemperatures","sunriseLocal","sunsetLocal","solarDays"];
 
 function integerInRange(value:unknown,min:number,max:number):value is number {
   return typeof value==="number"&&Number.isInteger(value)&&value>=min&&value<=max;

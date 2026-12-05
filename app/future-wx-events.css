@@ -3,7 +3,7 @@
 .future-wx-event {
   --future-tone: #b9cfdd;
   --future-edge: #a5b8c3;
-  display: grid; grid-template-columns: minmax(0,24%) clamp(19px,1.5vw,31px) minmax(0,1fr); align-items: center;
+  display: grid; grid-template-columns: minmax(0,24%) clamp(19px,1.5vw,31px) minmax(0,1fr) max-content; align-items: center;
   gap: clamp(5px,.5vw,10px); padding: clamp(2px,.43vh,6px) clamp(5px,.56vw,11px);
   border: 2px solid var(--future-edge); border-radius: 6px;
   box-shadow:0 0 5px color-mix(in srgb,var(--future-edge) 29%,transparent),
@@ -28,7 +28,7 @@
 .future-wx-surface-wind[data-significant="true"] { font-weight: 800; color: #fff0cf; }
 .future-wx-retained { color: #ffd076; font-size: clamp(8px,.6vw,11px); white-space: nowrap; }
 @media(max-width:700px) {
-  .future-wx-event { padding-block:4px; grid-template-columns:minmax(0,24%) 19px minmax(0,1fr); }
+  .future-wx-event { padding-block:4px; grid-template-columns:minmax(0,24%) 19px minmax(0,1fr) max-content; }
   .future-wx-copy strong { font-size: 12px; }
   .future-wx-stamp,.future-wx-detail { font-size: 10px; }
 }
@@ -63,7 +63,7 @@
    Keep the original roomy layout for simple forecasts at every width. */
 .future-wx-list[data-density="compact"] { gap: 3px; margin-top: 4px; }
 .future-wx-list[data-density="compact"] .future-wx-event {
-  grid-template-columns: minmax(0,23%) clamp(17px,5cqw,24px) minmax(0,1fr);
+  grid-template-columns: minmax(0,23%) clamp(17px,5cqw,24px) minmax(0,1fr) max-content;
   gap: 1px clamp(4px,1.25cqw,7px);
   padding: 2px 5px;
 }
@@ -76,3 +76,8 @@
 .future-wx-list[data-density="compact"] .future-wx-icon .wx-pictogram { font-size: clamp(16px,5.4cqw,24px); }
 .future-wx-list[data-density="compact"] .future-wx-stamp { gap: 0; }
 .future-wx-list[data-density="compact"] .future-wx-tempo { padding-top: 1px; }
+
+.future-wx-est-temperature { grid-column:4; align-self:center; justify-self:end; color:#edf8ff;
+  font-size:clamp(12px,1.05vw,22px); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.future-wx-est-temperature small { font-size:.72em; color:#b9d0df; }
+.future-wx-tempo .future-wx-detail { grid-column:3 / -1; }

@@ -1,3 +1,4 @@
+import type { HourlyTemperature } from "./forecastTemperature";
 import type { RvrObservation } from "./runwayVisualRange";
 import type { WindShearReport } from "./windShear";
 import type { WeatherAlertSourceContext } from "./weatherAlertPlacement";
@@ -41,6 +42,7 @@ export type Weather = {
   temperatureF:number;
   feelsLikeF:number;
   modelObsIso?:string|null;
+  modelHourlyTemperatures?:HourlyTemperature[];
   condition:Theme;
   description:string;
   currentWind:CurrentWindRecord;
