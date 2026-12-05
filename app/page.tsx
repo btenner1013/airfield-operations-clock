@@ -796,7 +796,7 @@ export default function Home() {
           </div>
         </article>
         {!debugFutureWeather&&!debugAlert ? (
-          <FutureWxCard rows={wxEvents.rows} empty={wxEvents.empty}
+          <FutureWxCard rows={wxEvents.rows} empty={wxEvents.empty} recoveryStatus={wxEvents.recoveryStatus}
             temperatureAt={row=>eventTemperatureF(weather.modelHourlyTemperatures,weather.modelObsIso,row,now.getTime())}
             retained={wxEvents.rows.length>0&&(weather.tafFetchStatus!=="OK"||feed==="OFFLINE")} nightAt={iso=>isNightAt(iso,solar.sunrise,solar.sunset)} />
         ) : (() => {

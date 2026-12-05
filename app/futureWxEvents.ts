@@ -6,7 +6,7 @@ import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } 
 export type FutureWxTone = "blue"|"amber"|"red"|"magenta"|"green"|"neutral";
 type RestrictiveCategory = "MVFR"|"IFR"|"LIFR";
 type ForecastMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory|"VFR"|"UNAVAILABLE" };
-export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; } & {until:number};
+export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; } & {until:number};
 const hour=3600000;
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
@@ -64,7 +64,7 @@ export function futureWxMetrics(raw:string,vis:number|null,ceiling:number|null,c
   return items;
 }
 const llws=(raw:string)=>/(?:^|\s)WS\d{3}\/\d{5,6}KT(?=\s|[=.,;]|$)/.test(raw);
-type Output={rows:FutureWxEvent[];empty:string|null};
+type Output={rows:FutureWxEvent[];empty:string|null;recoveryStatus?:string};
 type Observation = { codes:string[]; available:boolean; category?:ReturnType<typeof quality>; wind?:ParsedForecastWind|null };
 // Mirrors the publisher's UTC start-window rule; never infer dates from PSBL text.
 function forecastWxAlertWithinHorizon(alert: Record<string,unknown>, nowMs: number) {
@@ -102,6 +102,9 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const windAt=(t:number)=>resolveForecastWind(timeline.windPeriods,t);
   const currentVfr=observed.available&&observed.category==="VFR";
   const currentBelowVfr=observed.available&&observed.category!==undefined&&rank[observed.category]>=1;
+  const observedRank=currentBelowVfr?rank[observed.category!]:-1;
+  const activePeriod=prevailing.find(p=>isTafPeriodActive(p,now));
+  const activeForecastCategory=activePeriod?quality(activePeriod.weather,activePeriod.raw):"UNAVAILABLE";
   const candidates=[...prevailing,...timeline.overlays];
   const boardTop=boardForecastSelection(boardAlerts,now);
   const tempoParents=new Map<string,string>();
@@ -147,22 +150,24 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const displayWindChange=active&&!overlay?activeWindChange:windChange;
     const moreRestrictiveThanObserved=observed.available&&observed.category&&observed.category!=="UNAVAILABLE"
       ? rank[category]>=1&&rank[category]>rank[observed.category] : rank[category]>=2;
-    // A forecast improvement can already be valid without being observed yet.
-    // Keep that window visible as a forecast, never a new observation or a future FM time.
-    const improvementInEffect=active&&!overlay&&observed.available&&observed.category!==undefined&&
-      rank[observed.category]>=1&&rank[category]>=0&&rank[category]<rank[observed.category];
+    // A new ETA requires a future prevailing transition, not the already-valid
+    // forecast or a conditional (TEMPO/PROB) window.
+    const recoveryCategory=!active&&!overlay&&!currentVfr&&category!=="UNAVAILABLE"&&(
+      (prior&&rank[prevCat]>rank[category]&&(category==="VFR"||currentBelowVfr&&rank[category]<observedRank))||
+      (!prior&&currentBelowVfr&&rank[category]<observedRank)
+    )?category:undefined;
     let include=overlay
       ? weatherChange||windChange||lowShear&&!prevShear||categoryChange&&rank[category]>rank[prevCat]||ceilingDrop||visDrop
       : active
         ? sigWeather&&!observedOngoing || lowShear ||
-          moreRestrictiveThanObserved || improvementInEffect || activeWindChange
+          moreRestrictiveThanObserved || activeWindChange
         : weatherChange&&!observedOngoing || windChange || lowShear&&!prevShear || categoryChange || ceilingDrop || visDrop;
     const groupMatches=!boardTop?.group||
       (/^PROB(30|40)/.test(boardTop.group)?boardTop.group.startsWith("PROB"+p.weather.probability):
         boardTop.group==="TEMPO"?p.weather.temporary:!overlay);
     const boardMatch=!!boardTop&&groupMatches&&boardTop.start===start&&boardTop.codes.every(code=>p.weather.codes.includes(code))&&
       (overlay?boardTop.end===end:boardTop.end>=end);
-    include ||= stormEnds || boardMatch || (!currentVfr&&currentBelowVfr&&!active&&!overlay&&category==="VFR"&&!prior);
+    include ||= stormEnds || boardMatch || !!recoveryCategory;
     // A conditional group may omit sky/vis. Do not generate an event just because
     // the inherited restrictive ceiling happens to already be in effect.
     if(overlay&&include&&!p.weather.codes.length&&!windChange&&!lowShear&&!categoryChange&&!visDrop&&!p.weather.ceilingCoverage) include=false;
@@ -173,12 +178,8 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const nests=tempoParents.has(p.id);
     const anchors=[...tempoParents.values()].includes(p.id);
     if(!include&&!nests&&!anchors)continue;
-    // Suppress only the redundant recovery headline, not real precipitation,
-    // wind, or other hazards sharing that forecast period.
-    const nextVfr=!currentVfr&&!active&&!overlay&&category==="VFR"&&
-      (categoryChange||currentBelowVfr&&!prior);
-    const improvementLabel=improvementInEffect?category+" FORECAST":nextVfr?"VFR RETURNS":"";
-    const recovery=!!improvementLabel&&category==="VFR";
+    const improvementLabel=recoveryCategory?recoveryCategory+" EXPECTED":"";
+    const recovery=recoveryCategory==="VFR";
     const high=codes.some(severe)||(wind?.gustKt??0)>=40||lowShear;
     const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"?"blue":displayWindChange?"amber":"neutral";
     const metrics=futureWxMetrics(rawVis,vis,w.ceilingFt,w.ceilingUnlimited);
@@ -212,7 +213,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||codes.some(severe)?end:undefined),probability:p.weather.probability??undefined,
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
       theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:label==="WIND CHANGE",
-      conditional:overlay,boardTop:boardMatch,metrics,windLabel,windSignificant:displayWindChange||(wind?.gustKt??0)>=40});
+      conditional:overlay,boardTop:boardMatch,metrics,recoveryCategory,windLabel,windSignificant:displayWindChange||(wind?.gustKt??0)>=40});
   }
   // Keep a fog TEMPO with its baseline rather than taking a second tile.
   for(const [childId,baseId] of tempoParents) {
@@ -237,7 +238,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   // Adjacent quiet FM groups at the same category are one category window;
   // a cloud-layer-only FM does not end today's recovery or start a new one.
   const activeIndex=prevailing.findIndex(p=>isTafPeriodActive(p,now));
-  const activePeriod=prevailing[activeIndex];
+
   if(activePeriod&&!activePeriod.weather.codes.length&&!llws(activePeriod.raw)){
     const category=quality(activePeriod.weather,activePeriod.raw);
     if(category!=="UNAVAILABLE"){
@@ -247,10 +248,8 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       const before=prevailing[first-1];
       const beganWithRecovery=!!before&&before.toIso===prevailing[first].fromIso&&rank[quality(before.weather,before.raw)]>rank[category];
       const existing=rows.find(r=>r.id===activePeriod.id);
-      const forecastImprovement=existing?.label===category+" FORECAST";
       const confirmedImprovement=category!=="VFR"&&observed.available&&observed.category===category&&beganWithRecovery&&!existing;
-      const unverifiedImprovement=(!observed.available||!observed.category||observed.category==="UNAVAILABLE")&&beganWithRecovery&&!existing;
-      if(forecastImprovement||confirmedImprovement||unverifiedImprovement){
+      if(confirmedImprovement){
         // Any surfaced weather/wind/conditional event marks the end of the quiet card.
         const nextEvent=rows.reduce((earliest,r)=>r.start>now?Math.min(earliest,r.start):earliest,horizon);
         while(last+1<prevailing.length&&prevailing[last].toIso===prevailing[last+1].fromIso&&
@@ -260,13 +259,12 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
         const stats=prevailing.slice(activeIndex,last+1).map(p=>futureWxMetrics(p.raw,p.weather.visibilitySm,p.weather.ceilingFt,p.weather.ceilingUnlimited));
         const metrics=stats[0].map(metric=>stats.every(state=>state.some(m=>m.kind===metric.kind&&m.text===metric.text&&m.category===metric.category))
           ?metric:{...metric,text:metric.kind+" VARIES",category:"UNAVAILABLE" as const});
-        const tone:FutureWxTone=category==="VFR"?"green":category==="MVFR"?"blue":category==="IFR"?"red":"magenta";
+        const tone:FutureWxTone=category==="MVFR"?"blue":category==="IFR"?"red":"magenta";
         const summary={id:activePeriod.id,start,until,stamp:futureWxTime(start,now,until),
-          label:category+(confirmedImprovement?" CONTINUES":" FORECAST"),detail:metrics.map(m=>m.text).join(" · "),
+          label:category+" CONTINUES",detail:metrics.map(m=>m.text).join(" · "),
           tone,codes:[],theme:activePeriod.weather.skyCondition==="clear"?"clear" as const:"overcast" as const,
           windIcon:false,metrics};
-        if(existing)Object.assign(existing,summary,{windLabel:last===activeIndex?existing.windLabel:undefined,windSignificant:last===activeIndex&&existing.windSignificant});
-        else rows.push(summary);
+        rows.push(summary);
       }
     }
   }
@@ -275,12 +273,21 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const byStart=(a:FutureWxEvent,b:FutureWxEvent)=>a.start-b.start||Number(!!a.conditional)-Number(!!b.conditional);
   rows.sort(byStart);
   const chosen=rows.slice(0,3);
-  // If the field is restricted, keep the first known VFR improvement in
-  // view even when at least three earlier changes fill the timeline.
-  const nextRecovery=currentBelowVfr?rows.find(r=>r.label==="VFR FORECAST"||r.label.split(" · ").includes("VFR RETURNS")||
-    r.detail.split(" · ").some(part=>part==="VFR RETURNS"||part==="VFR FORECAST")):undefined;
-  if(nextRecovery&&!chosen.includes(nextRecovery))chosen[chosen.length-1]=nextRecovery;
-  if(chosen.length)return {rows:chosen,empty:null};
+  // Reserve room for the first improvement and the first actual future VFR
+  // transition without creating a fourth tile. Keep whatever survives chronological.
+  const nextVfr=rows.find(r=>r.recoveryCategory==="VFR");
+  const nextImprovement=currentBelowVfr?rows.find(r=>!!r.recoveryCategory):undefined;
+  const mustKeep=[...new Set([nextImprovement,currentBelowVfr?nextVfr:undefined].filter((r):r is FutureWxEvent=>!!r))];
+  for(const row of mustKeep){
+    if(chosen.includes(row))continue;
+    const replaced=chosen.map(r=>!mustKeep.includes(r)).lastIndexOf(true);
+    if(replaced>=0)chosen[replaced]=row;
+  }
+  chosen.sort(byStart);
+  const missed=currentBelowVfr&&activeForecastCategory!=="UNAVAILABLE"&&rank[activeForecastCategory]<observedRank
+    ?activeForecastCategory+" NOT OBSERVED":null;
+  const recoveryStatus=currentBelowVfr?[missed,nextVfr?null:missed?"NO NEW VFR ETA":"NO VFR ETA"].filter(Boolean).join(" · "):"";
+  if(chosen.length||recoveryStatus)return {rows:chosen,empty:null,...(recoveryStatus?{recoveryStatus}:{})};
   const remaining=prevailing.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon);
   if(!currentVfr&&now>=validStart&&remaining.length&&remaining.every(p=>quality(p.weather,p.raw)==="VFR")&&
     timeline.overlays.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon).every(p=>!p.weather.codes.length&&!llws(p.raw)&&

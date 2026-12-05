@@ -16,13 +16,13 @@ function metricPart(metric:NonNullable<FutureWxEvent["metrics"]>[number]){
     title={metric.category==="UNAVAILABLE"?undefined:metric.category}>{metric.text}</span>;
 }
 
-export default function FutureWxCard({rows,empty,retained,nightAt,temperatureAt}:{
-  rows:FutureWxEvent[]; empty:string|null; retained:boolean; nightAt:(iso:string)=>boolean; temperatureAt:(row:FutureWxEvent)=>number|null
+export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt,temperatureAt}:{
+  rows:FutureWxEvent[]; empty:string|null; recoveryStatus?:string; retained:boolean; nightAt:(iso:string)=>boolean; temperatureAt:(row:FutureWxEvent)=>number|null
 }) {
   const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0),0);
   return <article className="forecast-card panel future-wx-card">
     <div className="panel-title">
-      <span>FUTURE WX <small>UPCOMING · ZULU</small></span>
+      <span>FUTURE WX {recoveryStatus?<small className="future-wx-recovery-status">{recoveryStatus}</small>:<small>UPCOMING · ZULU</small>}</span>
       {retained&&<b className="future-wx-retained">LAST AVAILABLE</b>}
     </div>
     <div className="future-wx-list" data-density={lines>3?"compact":undefined}>
