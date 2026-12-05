@@ -18,7 +18,7 @@ function metricPart(metric:NonNullable<FutureWxEvent["metrics"]>[number]){
 export default function FutureWxCard({rows,empty,retained,nightAt}:{
   rows:FutureWxEvent[]; empty:string|null; retained:boolean; nightAt:(iso:string)=>boolean
 }) {
-  const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0)+(row.recovery?.length??0),0);
+  const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0),0);
   return <article className="forecast-card panel future-wx-card">
     <div className="panel-title">
       <span>FUTURE WX <small>UPCOMING · ZULU</small></span>
@@ -55,10 +55,6 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
               return <Fragment key={index}> · {metric?metricPart(metric):colorFlightCategory(part)}</Fragment>;
             })}</span>
         </div>)}
-      {r.recovery?.map(step=><div className="future-wx-recovery future-wx-detail" data-category={step.label.startsWith("MVFR")?"MVFR":"VFR"} key={step.id}>
-        <span className="future-wx-stamp">{step.stamp}</span><span>{colorFlightCategory(step.label)}
-        {step.label!=="VFR RETURNS"&&step.metrics?.filter(m=>m.category==="MVFR").map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
-      </div>)}
       </div>
       </Fragment>)}
       {empty&&<div className="forecast-empty">{empty}</div>}
