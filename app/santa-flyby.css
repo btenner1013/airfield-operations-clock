@@ -38,3 +38,11 @@
 @media (prefers-reduced-motion: reduce) {
   .santa-flight-layer { display: none; }
 }
+
+.santa-gift-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}

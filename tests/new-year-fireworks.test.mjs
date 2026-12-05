@@ -31,3 +31,15 @@ test("the same incoming year appears throughout the season, both day and night",
   assert.equal(celebrationYear(Date.parse("2026-12-26T05:59:59Z")),null);
   assert.equal(celebrationYear(Date.parse("2027-12-31T06:00Z")),2028);
 });
+
+test("manual encore begins before the annual window and stays on until disabled",()=>{
+  for(const time of ["2026-12-05T20:00:00Z","2026-12-06T04:00:00Z","2027-01-02T06:00:00Z"]){
+    const ms=Date.parse(time);
+    assert.equal(newYearFireworksMode(ms,true,false,true),"regular");
+    assert.equal(celebrationYear(ms,true),2027);
+    assert.equal(newYearFireworksMode(ms,false,false,true),"off");
+    assert.equal(newYearFireworksMode(ms,true,true,true),"off");
+    assert.equal(newYearFireworksMode(ms,true,false,false),"off");
+  }
+  assert.equal(newYearFireworksMode(Date.parse("2027-01-01T06:00:00Z"),true,false,true),"midnight");
+});
