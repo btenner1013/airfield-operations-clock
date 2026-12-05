@@ -1,25 +1,15 @@
-.clock-wind-advisories {
-  display:grid; grid-template-columns:minmax(0,1fr); width:100%; flex:none; min-width:0;
-}
-.clock-wind-advisories[data-shared="true"] {
-  grid-template-columns:repeat(2,minmax(0,1fr));
-}
-.clock-wind-advisories[data-shared="true"] .wind-shear-strip {
-  border-top-right-radius:0; border-bottom-right-radius:0; min-width:0;
-  font-size:clamp(9px,4cqw,13px);
-}
-.clock-wind-advisories[data-shared="true"] .wind-shear-strip strong {white-space:normal}
-.clock-wind-advisories[data-shared="true"] .clock-rvr {
+.clock-rvr {
   border-top-left-radius:0; border-bottom-left-radius:0;
 }
 .clock-rvr {
-  display:grid; align-content:center; min-width:0; text-align:center; row-gap:2px;
+  display:flex; align-items:baseline; align-self:flex-start; flex-wrap:wrap; flex:none;
+  max-width:100%; min-width:0; gap:2px 8px;
   color:var(--rvr-tone,#bdd4df); background:#122431;
-  border:1px solid currentColor; border-radius:4px; padding:4px 5px;
-  font:800 clamp(10px,5cqw,15px)/1.18 Consolas,monospace; overflow-wrap:anywhere;
+  border:1px solid currentColor; border-radius:4px; padding:3px 6px;
+  font:800 clamp(10px,3.85cqw,15px)/1.18 Consolas,monospace; overflow-wrap:anywhere;
 }
 .clock-rvr b,.clock-rvr small {font:inherit}
-.clock-rvr .clock-rvr-reading {font-variant-numeric:tabular-nums}
+.clock-rvr .clock-rvr-reading {font-variant-numeric:tabular-nums;white-space:nowrap}
 .clock-rvr .clock-rvr-label {font-size:.88em}
 .clock-rvr-dot {display:inline-block;width:.46em;height:.46em;margin-right:.44em;background:currentColor;border-radius:50%;vertical-align:.12em}
 @keyframes clockRvrText {0%,100%{text-shadow:none}50%{text-shadow:0 0 8px currentColor}}
@@ -30,4 +20,3 @@
   .clock-rvr[data-reduced="false"] .clock-rvr-label,.clock-rvr[data-reduced="false"] .clock-rvr-reading {animation:clockRvrText 2.6s ease-in-out infinite}
   .clock-rvr[data-reduced="false"] .clock-rvr-dot {animation:clockRvrDot 2.6s ease-in-out infinite}
 }
-@media(max-height:700px) and (min-width:721px){.info:has(.clock-rvr){max-height:none}}

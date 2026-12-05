@@ -2,18 +2,16 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { drawSleighTeam } from "./santaSleighArt";
+import { santaPassDurationMs as passDuration, santaWaitMs } from "./santaCadence";
 import "./santa-flyby.css";
 
 type Direction="ltr"|"rtl";
 type Aircraft={id:number;top:number;direction:Direction};
 type Sleigh={direction:Direction;top:number};
-const waitAfterPlane=950;
-const waitWithoutPlane=32000; // Give the regular 15–30 s aircraft slot first priority.
 const defaultTop=12.5; // Midpoint of the C-17’s 9–16% lane.
-const passDuration=10000; // Fits within the existing aircraft scheduler's minimum 15 s gap.
 const alternate=(direction:Direction):Direction=>direction==="ltr"?"rtl":"ltr";
 
-export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;enabled:boolean}) {
+export default function SantaFlyby({aircraft,aircraftEligible,enabled}:{aircraft:Aircraft|null;aircraftEligible:boolean;enabled:boolean}) {
   const previous=useRef<Aircraft|null>(null);
   const lastTop=useRef(defaultTop);
   const lastDirection=useRef<Direction|null>(null);
@@ -37,6 +35,7 @@ export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;en
 
     let pending:number|undefined;
     const cancel=()=>window.clearTimeout(pending);
+    const regularWait=(continuing:boolean)=>santaWaitMs({aircraftEligible,afterAircraft:false,continuing});
     const queue=(delay:number)=>{
       cancel();
       if(document.hidden)return;
@@ -45,7 +44,7 @@ export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;en
         if(document.hidden)return;
         // No catch-up flyby from a delayed background timer.
         if(performance.now()-queuedAt>delay+1400){
-          queue(waitWithoutPlane);
+          queue(regularWait(false));
           return;
         }
         const direction=alternate(lastDirection.current??departed?.direction??"rtl");
@@ -53,14 +52,14 @@ export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;en
         setSleigh({direction,top:lastTop.current});
       },delay);
     };
-    const onVisibility=()=>queue(waitWithoutPlane);
-    queue(departed?waitAfterPlane:waitWithoutPlane);
+    const onVisibility=()=>queue(regularWait(false));
+    queue(departed?santaWaitMs({aircraftEligible,afterAircraft:true,continuing:false}):regularWait(lastDirection.current!==null));
     document.addEventListener("visibilitychange",onVisibility);
     return ()=>{
       cancel();
       document.removeEventListener("visibilitychange",onVisibility);
     };
-  },[aircraft,enabled,sleigh]);
+  },[aircraft,aircraftEligible,enabled,sleigh]);
 
   useEffect(()=>{
     if(!enabled||aircraft||!sleigh)return;

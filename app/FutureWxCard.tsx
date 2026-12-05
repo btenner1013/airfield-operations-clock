@@ -31,7 +31,7 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
           {r.windIcon?<span className="future-wx-wind">💨</span>:<WeatherIcon condition={r.theme} codes={r.codes} night={nightAt(new Date(r.start).toISOString())}/>}
         </span>
         <div className="future-wx-copy">
-          <strong className="future-wx-event-name">{r.probability? <>{r.probability}% CHANCE OF {r.label.replace(/^PSBL /,"")}</> :colorFlightCategory(r.label)}</strong>
+          <strong className="future-wx-event-name" title={r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?r.label:undefined}>{r.probability? <>{r.probability}% CHANCE OF {r.label.replace(/^PSBL /,"")}</> :r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?"VICINITY TSTMS + LIGHT SHOWERS":colorFlightCategory(r.label)}</strong>
           {(r.windLabel||r.detail)&&<span className="future-wx-detail">
             {r.windLabel&&<span className="future-wx-surface-wind" data-significant={r.windSignificant}>{r.windLabel}</span>}
             {r.windLabel&&r.detail&&" · "}{r.detail.split(" · ").filter(part=>!r.probability||part!=="PROB"+r.probability).map((part,index)=>{
@@ -49,7 +49,7 @@ export default function FutureWxCard({rows,empty,retained,nightAt}:{
           <span className="future-wx-stamp">{chance.stamp}</span>
           <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={chance.theme} codes={chance.codes}/></span>
           <span className="future-wx-detail"><b>{chance.probability}% CHANCE OF {chance.label.replace(/^PSBL /,"")}</b>
-            {chance.windLabel&&chance.windLabel!==r.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
+            {chance.windLabel&&chance.windLabel!==r.windLabel&&chance.windLabel!=="PREV WIND "+r.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
             {chance.detail.split(" · ").filter(part=>part!=="PROB"+chance.probability).map((part,index)=>{
               const metric=chance.metrics?.find(m=>m.text===part);
               return <Fragment key={index}> · {metric?metricPart(metric):colorFlightCategory(part)}</Fragment>;

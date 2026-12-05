@@ -77,3 +77,27 @@
   .info .ops-warning .ops-warning-note { font-size: clamp(8px, 2.1cqw, 10px) !important; }
   .info .ops-warning .ops-warning-icon { font-size: 21px !important; }
 }
+
+/* Give TV viewers more readable data without widening the header or clocks.
+   Leave a small safe inset for displays that overscan. Do not touch phone scrolling. */
+@media (min-width: 1101px) and (orientation: landscape) {
+  .burn-shift > .info {
+    --rail-gain: calc(clamp(26px, 4vw, 78px) - clamp(14px, 1vw, 24px));
+    width: calc(100% + var(--rail-gain) + var(--rail-gain));
+    margin-inline: calc(-1 * var(--rail-gain));
+    grid-template-columns: minmax(0,.82fr) minmax(0,1.43fr) minmax(0,1.08fr) minmax(0,.93fr) minmax(0,1.82fr);
+  }
+}
+@media (min-width: 1200px) and (min-height: 701px) and (orientation: landscape) {
+  .burn-shift > .info > .panel > .panel-title { font-size: clamp(12px,.7vw,17px); }
+  .info .current-condition { font-size: clamp(16px,4.5cqw,25px); }
+  .info .current-weather-stats span { font-size: clamp(11px,3cqw,15px); }
+  .info .current-weather-stats strong { font-size: clamp(19px,5.25cqw,28px); }
+  .info .wind-flight-meta-centered .wind-vis-tag,
+  .info .wind-flight-meta-centered .wind-vis-tag strong { font-size: clamp(17px,7.2cqw,25px); }
+  .info .bird-watch-update .bird-age { font-size: clamp(19px,9.25cqw,30px); }
+  .info .forecast-card .future-wx-list[data-density="compact"] .future-wx-event-name { font-size: clamp(11px,3.6cqw,18px); }
+  .info .forecast-card .future-wx-list[data-density="compact"] :is(.future-wx-stamp,.future-wx-detail) {
+    font-size: clamp(9px,2.84cqw,14px);
+  }
+}
