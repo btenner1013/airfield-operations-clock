@@ -2,12 +2,13 @@
 import { useEffect, useRef, useState } from "react";
 import { edgeDistanceContrast, runwayArt, runwayArtCrop, runwayLampPosition, runwayLampProfile, screenLamps, type LampColor } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
+import {obstructionAnchor, obstructionAppearance, obstructionPoles} from "./obstructionSceneLights";
 
 const colors:Record<LampColor,[string,string]>={
   white:["#fffdf0","#fff4c9"], amber:["#ffe789","#ffb93f"], red:["#ff8271","#f04031"], green:["#a6ffe0","#35ed9d"],
 };
 const marker=(n:number)=>Number(n.toFixed(3));
-export default function RunwaySceneLights(props:Parameters<typeof runwayLampProfile>[0]){
+export default function RunwaySceneLights(props:Parameters<typeof runwayLampProfile>[0]&{poleScene?:string}){
   const profile=runwayLampProfile(props);
   const svg=useRef<SVGSVGElement>(null);
   const [viewBox,setViewBox]=useState<string|null>(null);
@@ -34,11 +35,26 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
         <stop offset="0" stopColor={core} stopOpacity=".98"/><stop offset=".22" stopColor={halo} stopOpacity=".78"/>
         <stop offset=".52" stopColor={halo} stopOpacity=".25"/><stop offset="1" stopColor={halo} stopOpacity="0"/>
       </radialGradient>)}
+      <radialGradient id="scene-pole-red">
+        <stop offset="0" stopColor="#ff605e" stopOpacity=".92"/>
+        <stop offset=".32" stopColor="#ff173d" stopOpacity=".65"/>
+        <stop offset="1" stopColor="#ff0c31" stopOpacity="0"/>
+      </radialGradient>
       <linearGradient id="scene-lamp-wet" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stopColor="#fff8dc" stopOpacity=".6"/><stop offset=".32" stopColor="#fff3cd" stopOpacity=".25"/>
         <stop offset="1" stopColor="#ffd074" stopOpacity="0"/>
       </linearGradient>
     </defs>
+    {obstructionPoles.map((pole,i)=>{
+      const light=obstructionAppearance(pole,{...profile,darkness:props.night});
+      if(!light)return null;
+      const anchor=obstructionAnchor(i,props.poleScene);
+      return <g key={"pole"+i} data-scene-pole={i+1} opacity={marker(light.opacity)}>
+        <circle cx={anchor.x} cy={anchor.y} r={marker(light.halo)} fill="url(#scene-pole-red)"/>
+        {!anchor.baked&&<><circle cx={anchor.x} cy={anchor.y} r={marker(light.core)} fill="#ff1646"/>
+        <circle cx={anchor.x} cy={anchor.y} r={marker(light.core*.42)} fill="#ffd4c5"/></>}
+      </g>;
+    })}
     {screenLamps.map((l,i)=>{
       const p=runwayLampPosition(l);
       const transmission=Math.exp(-l.distance/profile.range)*profile.strength*(profile.fog?1.48:1);

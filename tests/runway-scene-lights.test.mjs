@@ -102,3 +102,18 @@ test('far-end artwork lines the terminal amber pairs up with the red end row',()
  const tdz=runwayLampPosition({kind:'tdz',distance:3000,cross:-41/75,color:'white'});
  assert.equal(tdz.y,535+146000/(3000+290));
 });
+
+test('obstruction markers keep artwork anchors and fade by distance, darkness and obscuration',async()=>{
+ const {obstructionPoles,obstructionAppearance}=await import('../app/obstructionSceneLights.ts');
+ assert.equal(obstructionPoles.length,16);
+ assert.equal(new Set(obstructionPoles.map(p=>p.x)).size,16);
+ const sorted=[...obstructionPoles].sort((l,r)=>l.d-r.d);
+ const night={range:12000,darkness:1,fog:false,wet:false,snow:false};
+ const near=obstructionAppearance(sorted[0],night),far=obstructionAppearance(sorted.at(-1),night);
+ assert.ok(near.opacity>far.opacity&&near.core>far.core);
+ const fog={...night,range:500,fog:true};
+ const fogNear=obstructionAppearance(sorted[0],fog);
+ assert.ok(fogNear.opacity<near.opacity&&fogNear.halo>near.halo);
+ assert.equal(obstructionAppearance(sorted.at(-1),fog),null);
+ assert.ok(obstructionAppearance(sorted[0],{...night,darkness:0}).opacity<near.opacity);
+});
