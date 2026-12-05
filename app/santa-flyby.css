@@ -2,7 +2,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  z-index: 2;
+  z-index: -1;
   pointer-events: none;
 }
 
@@ -26,6 +26,13 @@
 @keyframes santaFlyRtl {
   from { transform: translateX(100%); }
   to { transform: translateX(-100vw); }
+}
+
+@media (max-width: 700px) {
+  .santa-flight {
+    top: var(--santa-mobile-top) !important;
+    width: clamp(190px, 58vw, 310px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

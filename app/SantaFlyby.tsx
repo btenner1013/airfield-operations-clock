@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { drawSleighTeam } from "./santaSleighArt";
 import "./santa-flyby.css";
 
@@ -66,6 +67,17 @@ export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;en
     const el=canvas.current;
     const ctx=el?.getContext("2d");
     if(!el||!ctx)return;
+    const layout=el.closest(".display");
+    const lane=el.parentElement;
+    const header=layout?.querySelector(".burn-shift > header");
+    const place=()=>{
+      if(lane&&header)el.style.setProperty("--santa-mobile-top",Math.max(0,header.getBoundingClientRect().bottom-lane.getBoundingClientRect().top-el.offsetHeight*.32)+"px");
+    };
+    const resize=typeof ResizeObserver!=="undefined"&&header?new ResizeObserver(place):null;
+    if(header)resize?.observe(header);
+    resize?.observe(el);
+    window.addEventListener("resize",place);
+    place();
     const started=performance.now();
     let frame=0, lastDraw=-Infinity;
     const sign=sleigh.direction==="ltr"?1:-1;
@@ -84,6 +96,8 @@ export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;en
     const deadline=window.setTimeout(stop,passDuration+100);
     document.addEventListener("visibilitychange",hide);
     return ()=>{
+      resize?.disconnect();
+      window.removeEventListener("resize",place);
       cancelAnimationFrame(frame);
       window.clearTimeout(deadline);
       document.removeEventListener("visibilitychange",hide);
@@ -91,8 +105,12 @@ export default function SantaFlyby({aircraft,enabled}:{aircraft:Aircraft|null;en
   },[aircraft,enabled,sleigh]);
 
   if(!enabled||aircraft||!sleigh)return null;
-  return <i className="santa-flight-layer" aria-hidden="true">
+  // Sit above weather and its scrim but below the actual instruments.
+  // The aircraft remains in the sky layer and keeps its original behavior.
+  const display=document.querySelector(".display");
+  if(!display)return null;
+  return createPortal(<i className="santa-flight-layer" aria-hidden="true">
     <canvas ref={canvas} width={476} height={130}
       className="santa-flight" data-direction={sleigh.direction} style={{top:sleigh.top+"%",animationDuration:passDuration+"ms"}} />
-  </i>;
+  </i>, display);
 }
