@@ -37,7 +37,7 @@ import NewYearFireworks from "./NewYearFireworks";
 import { newYearFireworksMode, celebrationYear, fireworksEncoreEnabled } from "./newYearFireworks";
 import RunwaySceneLights from "./RunwaySceneLights";
 import { santaInSeason } from "./santaSeason";
-import { buildFutureWxEvents } from "./futureWxEvents";
+import { buildFutureWxEvents, futureWxTime } from "./futureWxEvents";
 import SolarLunarInstrument from "./SolarLunarInstrument";
 import BirdWatchGlyph from "./BirdWatchGlyph";
 import CurrentWeatherTrend from "./CurrentWeatherTrend";
@@ -681,7 +681,7 @@ export default function Home() {
     category:flightCat.cat,
     wind:!currentPresentation.simulated&&isCurrentObservedWind(effectiveWind,now.toISOString())?effectiveWind:null,
     available:!currentPresentation.simulated&&(metarState==="CURRENT"||sceneWeather!==weather)&&currentPresentation.condition!=="neutral"
-  }, weather.tafFetchStatus==="OK"&&feed!=="OFFLINE"?[weather.wxPrimaryAlert,weather.wxSecondaryAlert]:[]);
+  }, weather.tafFetchStatus==="OK"&&feed!=="OFFLINE"?[weather.wxPrimaryAlert,weather.wxSecondaryAlert]:[],CONFIG.timeZone);
   const flybyAllowed = isFlybyWeatherAllowed(weather, flightCat);
   useEffect(()=>{ flybyAllowedRef.current = flybyAllowed; },[flybyAllowed]);
   const moonInfo = useMemo(() => resolveMoonPreview(getMoonPhase(now), debugMoon), [now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), debugMoon]);
@@ -812,7 +812,7 @@ export default function Home() {
           const seenLabels = new Set<string>();
           const uniqueList = displayList.filter(f => {
             const d = new Date(f.iso);
-            const label = Number.isFinite(d.getTime()) ? `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2,"0")}Z` : f.time;
+            const label = Number.isFinite(d.getTime()) ? d.toISOString() : f.time;
             if (seenLabels.has(label)) return false;
             seenLabels.add(label);
             return true;
@@ -822,7 +822,7 @@ export default function Home() {
           return (
             <article className={`forecast-card panel ${hasHazard ? "has-taf-hazard" : ""}`}>
               <div className="panel-title">
-                <span>FUTURE WEATHER <small>UPCOMING · ZULU</small></span>
+                <span>FUTURE WEATHER <small>UPCOMING · MEMPHIS LOCAL</small></span>
                 <b className="forecast-source-badge" title={forecastSource.detail}>{forecastSource.label}</b>
               </div>
               {hasHazard && (
@@ -837,7 +837,7 @@ export default function Home() {
 
               return uniqueList.slice(0, 3).map((f, i) => {
                 const d = new Date(f.iso);
-                const timeLabel = Number.isFinite(d.getTime()) ? `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2,"0")}Z` : f.time;
+                const timeLabel = Number.isFinite(d.getTime()) ? futureWxTime(d.getTime(),now.getTime(),undefined,CONFIG.timeZone) : f.time;
                 const skyDisplay=normalizeFutureSkyDisplay(f.operationalWeather?{
                   skyCondition:f.operationalWeather.skyCondition,
                   skyCoverage:f.operationalWeather.skyCoverage,

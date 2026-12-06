@@ -22,7 +22,7 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
   const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0),0);
   return <article className="forecast-card panel future-wx-card">
     <div className="panel-title">
-      <span>FUTURE WX {recoveryStatus?<small className="future-wx-recovery-status">{recoveryStatus}</small>:<small>UPCOMING · ZULU</small>}</span>
+      <span>FUTURE WX <small className={recoveryStatus?"future-wx-recovery-status":undefined}>MEMPHIS LOCAL{recoveryStatus&&" · "+recoveryStatus}</small></span>
       {retained&&<b className="future-wx-retained">LAST AVAILABLE</b>}
     </div>
     <div className="future-wx-list" data-density={lines>3?"compact":undefined}>

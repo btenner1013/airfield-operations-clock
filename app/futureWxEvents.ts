@@ -18,13 +18,25 @@ const visForCategory=(raw:string,vis:number|null)=>{
 };
 const quality=(w:OperationalWeather,raw="")=>getFlightCategory(visForCategory(raw,w.visibilitySm),w.ceilingFt,w.skyCoverage).cat;
 const rank={VFR:0,MVFR:1,IFR:2,LIFR:3,UNAVAILABLE:-1} as const;
-const toDay=(d:Date)=>d.toISOString().slice(0,10);
-const showDate=(d:Date)=>new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",timeZone:"UTC"}).format(d).toUpperCase();
-export function futureWxTime(ms:number,now:number,end?:number) {
-  const a=new Date(ms), b=end===undefined?null:new Date(end), n=new Date(now);
-  const hm=(d:Date)=>d.toISOString().slice(11,16)+"z";
-  if(b&&toDay(a)!==toDay(b))return showDate(a)+" "+hm(a)+"–"+showDate(b)+" "+hm(b);
-  return (toDay(a)!==toDay(n)?showDate(a)+" ":"")+hm(a)+(b?"–"+hm(b):"");
+const forecastTimeFormatters=new Map<string,Intl.DateTimeFormat>();
+function forecastTimeParts(ms:number,timeZone:string) {
+  let formatter=forecastTimeFormatters.get(timeZone);
+  if(!formatter){
+    formatter=new Intl.DateTimeFormat("en-US",{timeZone,year:"numeric",month:"short",day:"2-digit",
+      hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZoneName:"short"});
+    forecastTimeFormatters.set(timeZone,formatter);
+  }
+  return Object.fromEntries(formatter.formatToParts(ms).map(p=>[p.type,p.value]));
+}
+export function futureWxTime(ms:number,now:number,end?:number,timeZone="UTC") {
+  const a=forecastTimeParts(ms,timeZone), n=forecastTimeParts(now,timeZone);
+  const b=end===undefined?null:forecastTimeParts(end,timeZone);
+  const day=(d:typeof a)=>[d.year,d.month,d.day].join("-");
+  const date=(d:typeof a)=>d.day+" "+d.month.toUpperCase();
+  const offsetChanges=!!b&&a.timeZoneName!==b.timeZoneName;
+  const hm=(d:typeof a)=>d.hour+":"+d.minute+(timeZone==="UTC"?"z":offsetChanges?" "+d.timeZoneName:"L");
+  if(b&&day(a)!==day(b))return date(a)+" "+hm(a)+"–"+date(b)+" "+hm(b);
+  return (day(a)!==day(n)?date(a)+" ":"")+hm(a)+(b?"–"+hm(b):"");
 }
 const sameCodes=(a:string[],b:string[])=>[...a].sort().join(" ")===[...b].sort().join(" ");
 const directionDelta=(a:number|null,b:number|null)=>a===null||b===null?0:Math.min(Math.abs(a-b),360-Math.abs(a-b));
@@ -94,7 +106,7 @@ function boardForecastSelection(records:readonly unknown[],now:number) {
   return null;
 }
 
-export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observed:Observation={codes:[],available:false},boardAlerts:readonly unknown[]=[]):Output {
+export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observed:Observation={codes:[],available:false},boardAlerts:readonly unknown[]=[],timeZone="UTC"):Output {
   if(!timeline||!Number.isFinite(now))return {rows:[],empty:"FORECAST UNAVAILABLE"};
   const validStart=Date.parse(timeline.validStartIso), validEnd=Date.parse(timeline.validEndIso);
   if(now>=validEnd||!Number.isFinite(validStart)||!Number.isFinite(validEnd))return {rows:[],empty:"FORECAST UNAVAILABLE"};
@@ -206,7 +218,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     if(improvementLabel&&label!==improvementLabel&&!stormEndHeadline)detail.push(improvementLabel);
     else if(!improvementLabel&&rank[category]>=1&&label!==restriction&&!(stormEndHeadline&&restriction))detail.push(category);
     detail.push(...metrics.map(metric=>metric.text));
-    rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)?end:undefined),probability:p.weather.probability??undefined,
+    rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)?end:undefined,timeZone),probability:p.weather.probability??undefined,
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
       theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:label==="WIND CHANGE",
       conditional:overlay,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:displayWindChange||(wind?.gustKt??0)>=40});
@@ -256,7 +268,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
         const metrics=stats[0].map(metric=>stats.every(state=>state.some(m=>m.kind===metric.kind&&m.text===metric.text&&m.category===metric.category))
           ?metric:{...metric,text:metric.kind+" VARIES",category:"UNAVAILABLE" as const});
         const tone:FutureWxTone=category==="MVFR"?"blue":category==="IFR"?"red":"magenta";
-        const summary={id:activePeriod.id,start,until,stamp:futureWxTime(start,now,until),
+        const summary={id:activePeriod.id,start,until,stamp:futureWxTime(start,now,until,timeZone),
           label:category+" CONTINUES",detail:metrics.map(m=>m.text).join(" · "),
           tone,codes:[],theme:activePeriod.weather.skyCondition==="clear"?"clear" as const:"overcast" as const,
           windIcon:false,metrics};
@@ -295,7 +307,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const states=remaining.map(p=>futureWxMetrics(p.raw,p.weather.visibilitySm,p.weather.ceilingFt,p.weather.ceilingUnlimited));
     const metrics=states[0].map(m=>states.every(state=>state.some(other=>other.kind===m.kind&&other.text===m.text&&other.category===m.category))
       ?m:{...m,text:m.kind+" VARIES",category:"UNAVAILABLE" as const});
-    return {rows:[{id:"quiet",start:now,until:horizon,stamp:"VFR THROUGH "+futureWxTime(horizon,now),label:clear?"CLEAR":"NO SIGNIFICANT CHANGES",
+    return {rows:[{id:"quiet",start:now,until:horizon,stamp:"VFR THROUGH "+futureWxTime(horizon,now,undefined,timeZone),label:clear?"CLEAR":"NO SIGNIFICANT CHANGES",
       detail:metrics.map(m=>m.text).join(" · "),metrics,tone:"green",codes:[],theme:clear?"clear":"overcast",windIcon:false}],empty:null};
   }
   return {rows:[],empty:now<validStart?"FORECAST NOT YET VALID":"NO SIGNIFICANT CHANGE IN WINDOW"};

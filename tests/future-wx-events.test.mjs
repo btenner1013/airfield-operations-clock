@@ -340,3 +340,22 @@ test('Dec 6 KMEM forecast keeps both shear windows and a wind-free PROB30 inside
  assert.equal(rows[1].chances[0].windLabel,'');
  assert.equal(rows[1].chances[0].shearLabel,undefined);
 });
+
+test('Memphis wall time uses local dates, not UTC dates, and handles both DST transitions', () => {
+ const local=(start,current,end)=>futureWxTime(now(start),now(current),end?now(end):undefined,'America/Chicago');
+ assert.equal(local('2026-12-06T04:00Z','2026-12-05T22:00Z','2026-12-06T05:00Z'),'22:00L–23:00L');
+ assert.equal(local('2026-12-06T05:30Z','2026-12-06T04:00Z','2026-12-06T06:30Z'),'05 DEC 23:30L–06 DEC 00:30L');
+ assert.equal(local('2026-07-01T12:00Z','2026-07-01T10:00Z'),'07:00L');
+ assert.equal(local('2026-03-08T07:59Z','2026-03-08T07:00Z','2026-03-08T08:00Z'),'01:59 CST–03:00 CDT');
+ assert.equal(local('2026-11-01T06:30Z','2026-11-01T05:00Z','2026-11-01T07:30Z'),'01:30 CDT–01:30 CST');
+});
+
+test('Dec 6 KMEM TAF shows shear in Memphis time and clears it at the replacing FM group', () => {
+ const taf='TAF KMEM 060856Z 0609/0712 17014G24KT 6SM -RA BR SCT009 BKN040 WS020/19045KT FM061000 20015G26KT 3SM TSRA BKN008CB OVC015CB FM061300 21018G28KT P6SM OVC018 FM062300 24013G21KT P6SM SCT025 FM070500 28012KT P6SM BKN025 FM070800 33010KT P6SM BKN020';
+ const read=(time)=>buildFutureWxEvents(parseStructuredTaf(taf,new Date(time)),now(time),{available:true,codes:[],category:'MVFR'},[],'America/Chicago').rows;
+ const active=read('2026-12-06T09:59:59Z').find(row=>row.shearLabel);
+ assert.equal(active?.stamp,'03:00L–04:00L');
+ assert.equal(active?.windLabel,'170 @ 14 G24 kts');
+ assert.equal(active?.shearLabel,'190 @ 45 kts at 2,000 ft AGL');
+ assert.ok(read('2026-12-06T10:00Z').every(row=>!row.shearLabel));
+});

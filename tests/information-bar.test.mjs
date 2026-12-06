@@ -21,9 +21,9 @@ test("bird-watch overhaul keeps risk, source, age and original timestamp parsing
   assert.doesNotMatch(glyph, /<text/);
 });
 
-test("future rows retain future-only unique Zulu time slots, probability, ceiling, temperature and hazards", () => {
-  for (const text of ['f.time !== "NOW"', "t > now.getTime()", "seenLabels.has(label)", "uniqueList.slice(0, 3)", "d.getUTCHours()", "d.getUTCMinutes()", "normalizeFutureSkyDisplay", "formatForecastProbability(f.operationalWeather?.probability,f.precipitationProbability)", "{conditionLabel}", "{precipText}", "{cigText}", "{f.temperatureF}", "alertDisplay.shouldPulse", "alertDisplay.shouldFlash", "alertDisplay.text", "FORECAST UNAVAILABLE", "NO UPCOMING FORECAST SLOTS"]) assert.ok(page.includes(text), text);
-  assert.match(page, /UPCOMING · ZULU/);
+test("future rows retain future-only unique forecast instants and Memphis time labels, probability, ceiling, temperature and hazards", () => {
+  for (const text of ['f.time !== "NOW"', "t > now.getTime()", "seenLabels.has(label)", "uniqueList.slice(0, 3)", "d.toISOString()", "futureWxTime(d.getTime(),now.getTime(),undefined,CONFIG.timeZone)", "normalizeFutureSkyDisplay", "formatForecastProbability(f.operationalWeather?.probability,f.precipitationProbability)", "{conditionLabel}", "{precipText}", "{cigText}", "{f.temperatureF}", "alertDisplay.shouldPulse", "alertDisplay.shouldFlash", "alertDisplay.text", "FORECAST UNAVAILABLE", "NO UPCOMING FORECAST SLOTS"]) assert.ok(page.includes(text), text);
+  assert.match(page, /UPCOMING · MEMPHIS LOCAL/);
   assert.match(page, /forecast-probability/);
 });
 
