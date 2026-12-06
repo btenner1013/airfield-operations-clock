@@ -6,7 +6,7 @@ import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } 
 export type FutureWxTone = "blue"|"amber"|"red"|"magenta"|"green"|"neutral";
 type RestrictiveCategory = "MVFR"|"IFR"|"LIFR";
 type ForecastMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory|"VFR"|"UNAVAILABLE" };
-export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; shearLabel?:string; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; } & {until:number};
+export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; temporary?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; shearLabel?:string; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; } & {until:number};
 const hour=3600000;
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
@@ -221,7 +221,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)?end:undefined,timeZone),probability:p.weather.probability??undefined,
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
       theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:label==="WIND CHANGE",
-      conditional:overlay,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:displayWindChange||(wind?.gustKt??0)>=40});
+      conditional:overlay,temporary:p.weather.temporary,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:displayWindChange||(wind?.gustKt??0)>=40});
   }
   // Keep a fog TEMPO with its baseline rather than taking a second tile.
   for(const [childId,baseId] of tempoParents) {

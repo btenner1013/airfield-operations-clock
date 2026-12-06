@@ -18,3 +18,15 @@ export function getFlightCategory(visSm:number|null,baseFt:number|null,coverage:
   if(cig<=3000||visSm<=5) return {cat:'MVFR',color:'#60a5fa',label:'MARGINAL VFR'} as const;
   return {cat:'VFR',color:'#4ade80',label:'VFR'} as const;
 }
+
+export function flightCategoryDisplayColor(category:ReturnType<typeof getFlightCategory>) {
+  return category.cat==="LIFR"?"#ff33ff":category.color;
+}
+
+export function restrictiveReading(metric:"visibility"|"ceiling", value:number|null, visibilityQualifier="") {
+  if(value===null||!Number.isFinite(value)||value<0)return null;
+  const bounded=value+(visibilityQualifier==="M"||visibilityQualifier==="<"?-1e-6:visibilityQualifier==="P"||visibilityQualifier===">"?1e-6:0);
+  const category=metric==="visibility"?getFlightCategory(Math.max(0,bounded),null,"CLR"):getFlightCategory(10,value,"BKN");
+  return category.cat==="VFR"||category.cat==="UNAVAILABLE"?null:
+    { category:category.cat,color:flightCategoryDisplayColor(category) };
+}

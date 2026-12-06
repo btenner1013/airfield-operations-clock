@@ -17,7 +17,7 @@ import { useLightningScheduler } from "./useLightning";
 import { applyStructuredTaf, extractAviationPhenomena, parseAviationSky, parseStructuredTaf, resolveOperationalWeather } from "./aviationWeatherPriority";
 import { isCurrentObservedWind, withOptionalWeatherDeadline, classifyMetarFreshness, classifyTafFreshness, createRefreshCoordinator, installWeatherRefreshLifecycle, mergeWeather, parseMetarObservedAt, parseTafTimes, restoreRunwayOperationsCache, restoreWeatherCache, serializeWeatherCache } from "./weatherRefresh";
 import { calculateBirdObservationAge, formatBwcCalendarStamp, parseAhasTimestampIso } from "./birdWatch";
-import { currentRvr, readRvrObservations } from "./runwayVisualRange";
+import { compactRvrRange, currentRvr, readRvrObservations } from "./runwayVisualRange";
 import "./clock-rvr.css";
 import { readWindShearAtis, advanceWindShear, presentWindShear } from "./windShear";
 import type { CloudCoverage, Forecast, SolarDay, Theme, Weather, WeatherFetchResult } from "./weatherTypes";
@@ -51,7 +51,7 @@ import { resolveMoonPreview, showLunarInformation } from "./solarLunar";
 import { formatForecastProbability, normalizeFutureSkyDisplay, normalizePrecipitationProbability } from "./futureWeather";
 import { resolveLightningDisplay, resolveWxAlertDisplay } from "./alertPresentation";
 
-import { getFlightCategory, visualCloudCoverage } from "./currentSky";
+import { flightCategoryDisplayColor, getFlightCategory, restrictiveReading, visualCloudCoverage } from "./currentSky";
 
 type Phase = SolarPhase;
 type DebugWindMode = "variable"|"calm"|"directional"|"gust"|"sector";
@@ -674,8 +674,18 @@ export default function Home() {
     (obscuration.type!=="none"&&!fx.obscurationVicinity)||effPhenomena.some(code=>/^[+-]?TS/.test(code)));
   const rvr=feed!=="OFFLINE"&&weather.requestStatus!=="ERROR"&&!currentPresentation.simulated
     ?currentRvr(weather.rvrObservations,now.getTime()):[];
-  const flightDisplayColor=flightCat.cat==="LIFR"?"#ff33ff":flightCat.color;
-  const lifrVisibility=currentReadings.usesOps?currentReadings.visibility?.value!==undefined&&currentReadings.visibility.value<1:effVisibility!==null&&effVisibility<1;
+  const flightDisplayColor=flightCategoryDisplayColor(flightCat);
+  const fallbackReadingIsCurrent=currentPresentation.simulated||observedLightingWeather&&currentPresentation.condition!=="neutral";
+  const reportedCeiling=currentReadings.ceiling?.value;
+  const ceilingRestriction=restrictiveReading("ceiling",currentReadings.usesOps
+    ?reportedCeiling?.kind==="height"?reportedCeiling.feet:null
+    :fallbackReadingIsCurrent&&["BKN","OVC","VV"].includes(effCoverage)?effBase:null);
+  const visibilityRestriction=restrictiveReading("visibility",currentReadings.usesOps
+    ?currentReadings.visibility?.value??null
+    :fallbackReadingIsCurrent?effVisibility:null,currentReadings.visibility?.display[0]);
+  const readout=(label:string,restriction:ReturnType<typeof restrictiveReading>)=>restriction
+    ?<span className="current-flight-restriction" data-category={restriction.category} style={{color:restriction.color}}
+      title={restriction.category}>{label}</span>:label;
   const wxEvents=buildFutureWxEvents(eventTaf,now.getTime(),{
     codes:currentPresentation.codes,
     category:flightCat.cat,
@@ -737,12 +747,12 @@ export default function Home() {
             <b className="current-condition">{currentPresentation.label}{currentPresentation.secondaryLabel && <span className="weather-modifier"> · {currentPresentation.secondaryLabel}</span>}</b>
             {!!rvr.length&&<div className="clock-rvr" style={{color:flightDisplayColor}} data-reduced={reduced} role="status" aria-atomic="true">
               <b className="clock-rvr-label"><i className="clock-rvr-dot" aria-hidden="true"/>RVR{rvr.length===1?" · "+rvr[0].runway:""}</b>
-              {rvr.map(r=><span key={r.runway} className="clock-rvr-reading" title={r.source+" "+new Date(r.time).toISOString().slice(11,16)+"z"}>{rvr.length>1?r.runway+" · ":""}{r.range}</span>)}
+              {rvr.map(r=><span key={r.runway} className="clock-rvr-reading" title={r.source+" "+new Date(r.time).toISOString().slice(11,16)+"z · "+r.range}>{rvr.length>1?r.runway+" · ":""}{compactRvrRange(r.range)}</span>)}
             </div>}
             <div className="current-weather-stats">
               <div><span>FEELS LIKE</span><strong>{!modelMetricsAvailable ? "—" : weather.feelsLikeF}°F</strong></div>
               <div><span>HUMIDITY</span><strong>{!modelMetricsAvailable ? "—" : weather.humidity}%</strong></div>
-              <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title}>{currentReadings.usesOps ? currentReadings.ceiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNLIMITED (UNL)"}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} /></strong></div>
+              <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title}>{readout(currentReadings.usesOps ? currentReadings.ceiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNLIMITED (UNL)",ceilingRestriction)}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} /></strong></div>
             </div>
             {currentAlertSegments.map((alert,index)=>(
               <OperationalWarning key={index} kind="weather" placement={alert.scope} segments={[alert]} text={alert.text} tone={alert.colorClass.slice(6)}
@@ -766,7 +776,7 @@ export default function Home() {
             </div>}
             <div className="wind-flight-meta-centered">
               <span className="flight-cat-pill" style={{ borderColor: flightDisplayColor, color: flightDisplayColor, background: `${flightDisplayColor}22` }}>{!currentReadings.usesOps && !currentPresentation.simulated && metarState === "STALE" ? "STALE" : flightCat.cat}</span>
-              <span className="wind-vis-tag">VIS <strong style={lifrVisibility?{color:"#ff33ff"}:undefined} title={currentReadings.visibility?.title}>{currentReadings.usesOps ? currentReadings.visibility?.display??"— SM" : `${effVisibility ?? "—"} SM`}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} /></strong></span>
+              <span className="wind-vis-tag">VIS <strong title={currentReadings.visibility?.title}>{readout(currentReadings.usesOps ? currentReadings.visibility?.display??"— SM" : `${effVisibility ?? "—"} SM`,visibilityRestriction)}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} /></strong></span>
             </div>
           </div>
         </article>

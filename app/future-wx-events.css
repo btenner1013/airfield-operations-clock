@@ -24,6 +24,7 @@
 .future-wx-stamp, .future-wx-detail { color: #cae0e9; font-weight: 600; font-size: clamp(9px,.71vw,14px); font-variant-numeric: tabular-nums; }
 .future-wx-stamp { display:grid; gap:2px; letter-spacing: .015em; align-self: center; }
 .future-wx-stamp > span { overflow-wrap: anywhere; }
+.future-wx-qualifier { color:#ffd076; font-weight:800; letter-spacing:0; }
 .future-wx-surface-wind { white-space: nowrap; color: #b8cbd6; }
 .future-wx-surface-wind[data-significant="true"] { font-weight: 800; color: #fff0cf; }
 .future-wx-retained { color: #ffd076; font-size: clamp(8px,.6vw,11px); white-space: nowrap; }

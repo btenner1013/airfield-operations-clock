@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseRunwayVisualRange,readRvrObservations,currentRvr} from '../app/runwayVisualRange.ts';
+import {parseRunwayVisualRange,readRvrObservations,currentRvr,compactRvrRange} from '../app/runwayVisualRange.ts';
 const time=Date.parse('2026-12-05T13:00:00Z');
 const source={
  metar:'METAR KMEM 051154Z 00000KT 1/8SM R36L/1200V1400FT FG VV001 A3008',
@@ -17,4 +17,11 @@ test('SPECI source label and bounds survive decoding; stale whole readings vanis
  assert.deepEqual(currentRvr(a,time).map(r=>[r.source,r.runway,r.range]),[['SPECI','09','<600–>3,000 FT'],['SPECI','36L','>6,000 FT']]);
  assert.deepEqual(currentRvr(a,time+70*60000),[]);
  assert.deepEqual(parseRunwayVisualRange('R36L/1200FT R36L/1500FT R36R/1300FT'),[{runway:'36R',range:'1,300 FT'}]);
+});
+
+test('clock shortens a repeated upper-bound range without changing source values or other ranges',()=>{
+ const reading=parseRunwayVisualRange('R36L/6000VP6000FT')[0];
+ assert.equal(reading.range,'6,000–>6,000 FT');
+ assert.equal(compactRvrRange(reading.range),'6,000+ FT');
+ for(const other of ['>6,000 FT','1,200–1,400 FT','<600–>3,000 FT','6,000–6,000 FT','6,000–>6,500 FT'])assert.equal(compactRvrRange(other),other);
 });

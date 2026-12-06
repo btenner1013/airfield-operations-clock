@@ -54,3 +54,9 @@ export function currentRvr(reports:RvrObservation[]|undefined,now:number) {
     (r.time===first.time||first.source==="ATIS"&&r.source!=="ATIS"));
   return picked?.rows.map(r=>({...r,source:picked.source,time:picked.time}))??[];
 }
+
+/** Shorthand for a range from a reported value into the upper reporting bound. */
+export function compactRvrRange(range:string):string {
+  const repeatedUpperBound=/^([\d,]+)–>\1 FT$/.exec(range);
+  return repeatedUpperBound?repeatedUpperBound[1]+"+ FT":range;
+}

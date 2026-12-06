@@ -6,7 +6,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import {normalizeCurrentOpsWeather,normalizeReportedTrend,resolveCurrentWeatherReadings} from '../app/currentWeatherTrends.ts';
-import {getFlightCategory} from '../app/currentSky.ts';
+import {getFlightCategory,restrictiveReading} from '../app/currentSky.ts';
 import {mergeWeather} from '../app/weatherRefresh.ts';
 const now=Date.parse('2026-10-16T22:56:00Z');
 function payload(overrides={}) {
@@ -320,4 +320,17 @@ test('cold start can retain a structurally valid stale/last-good actual report w
  }
  for(const atisFetchStatus of ['ERROR','UNKNOWN','',undefined]) assert.equal(retainReportedTemperature(null,reportWeather({atisFetchStatus}),retentionNow),null);
  for(const atisAgeMinutes of [-1,'11',NaN,Infinity]) assert.equal(retainReportedTemperature(null,reportWeather({atisAgeMinutes}),retentionNow),null,String(atisAgeMinutes));
+});
+
+test('current ceiling and visibility each earn only their own restriction color',()=>{
+ const show=(metric,value,qualifier)=>restrictiveReading(metric,value,qualifier);
+ assert.deepEqual(show('visibility',3),{category:'MVFR',color:'#60a5fa'});
+ assert.deepEqual(show('ceiling',800),{category:'IFR',color:'#f87171'});
+ assert.deepEqual(show('ceiling',400),{category:'LIFR',color:'#ff33ff'});
+ assert.equal(show('visibility',6),null);
+ assert.equal(show('ceiling',3500),null);
+ assert.equal(show('visibility',null),null);
+ assert.equal(show('ceiling',null),null);
+ assert.equal(show('visibility',3,'M').category,'IFR');
+ assert.equal(show('visibility',5,'P'),null);
 });

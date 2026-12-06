@@ -1267,3 +1267,15 @@
   100% { opacity: 0; }
 }
 
+
+/* Match the flight-category badge without changing the readout's type size or its trend arrow. */
+.info strong .current-flight-restriction {
+  display: inline-block;
+  padding-inline: .14em;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  box-shadow: 0 0 0 1px currentColor, 0 0 6px color-mix(in srgb, currentColor 70%, transparent);
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: nowrap;
+}
