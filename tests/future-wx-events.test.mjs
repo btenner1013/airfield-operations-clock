@@ -29,10 +29,28 @@ test('an explicit dry FM never inherits the rain icon',()=>{
  assert.equal(rows[1].stamp,'17:30z');
  assert.equal(rows[1].windLabel,'240 @ 18 G32 kts');
 });
-test('a wind-only change in VFR gets a wind icon',()=>{
+test('gusty winds in VFR get a wind icon',()=>{
  const [row]=talk(base+' FM031730 24018G32KT P6SM SKC').rows;
  assert.equal(row.windIcon,true);
- assert.equal(row.label,'WIND CHANGE');
+ assert.equal(row.label,'GUSTY WINDS');
+});
+test('the reported KMEM 19:00 local tile calls 22-kt gusts gusty winds',()=>{
+ const n=Date.parse('2026-12-06T22:00Z');
+ const taf='TAF KMEM 062041Z 0621/0724 22011G23KT P6SM SCT100 FM070100 27013G22KT P6SM SKC FM070400 32015G22KT P6SM BKN022 FM070800 35013G20KT P6SM BKN018 FM071300 01011KT P6SM SKC';
+ const rows=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,category:'VFR',codes:[]},[],'America/Chicago').rows;
+ assert.deepEqual(rows.map(r=>[r.stamp,r.label]),[['19:00L','GUSTY WINDS'],['22:00L','MVFR CEILING']]);
+ assert.equal(rows[0].windLabel,'270 @ 13 G22 kts');
+ assert.equal(rows[0].windIcon,true);
+});
+test('a direction-only shift without significant wind gets no tile',()=>{
+ const rows=talk('18015KT P6SM SKC FM030700 28015KT P6SM SKC',undefined,{available:true,category:'VFR',codes:[]}).rows;
+ assert.deepEqual(rows,[]);
+});
+test('high sustained winds get their own label, without duplicating the same strength for a later turn',()=>{
+ const rows=talk(base+' FM030700 27025KT P6SM SKC FM031200 33025KT P6SM SKC').rows;
+ assert.deepEqual(rows.map(r=>r.label),['HIGH WINDS']);
+ assert.equal(rows[0].windLabel,'270 @ 25 kts');
+ assert.equal(rows[0].tone,'red');
 });
 test('quiet clear vs cloudy VFR produce one summary without inventing clear',()=>{
  const clear=talk(base+' FM031530 15010KT P6SM SKC').rows;
@@ -287,7 +305,7 @@ test('observed VFR keeps the quiet timeline empty but retains a genuine hazard i
  const obs={available:true,category:'VFR',codes:[]};
  assert.deepEqual(talk(base,undefined,obs),{rows:[],empty:'NO SIGNIFICANT CHANGE IN WINDOW'});
  const rows=talk(base+' FM030400 16006KT 3SM BR BKN018 FM030700 17014G28KT P6SM BKN070',undefined,obs).rows;
- assert.equal(rows.at(-1).label,'WIND CHANGE');
+ assert.equal(rows.at(-1).label,'GUSTY WINDS');
  assert.doesNotMatch(rows.at(-1).detail,/VFR EXPECTED/);
 });
 

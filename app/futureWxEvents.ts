@@ -39,13 +39,15 @@ export function futureWxTime(ms:number,now:number,end?:number,timeZone="UTC") {
   return (day(a)!==day(n)?date(a)+" ":"")+hm(a)+(b?"–"+hm(b):"");
 }
 const sameCodes=(a:string[],b:string[])=>[...a].sort().join(" ")===[...b].sort().join(" ");
-const directionDelta=(a:number|null,b:number|null)=>a===null||b===null?0:Math.min(Math.abs(a-b),360-Math.abs(a-b));
-function windChanged(a:ParsedForecastWind|null,b:ParsedForecastWind|null) {
-  if(!b)return false;
-  const g=b.gustKt??0, old=a?.gustKt??0;
-  return (g>=20&&(old<20||Math.abs(g-old)>=8||old<40&&g>=40)) ||
-    (b.speedKt>=20&&(!a||a.speedKt<20||Math.abs(b.speedKt-a.speedKt)>=10)) ||
-    (!!a&&b.speedKt>=12&&(directionDelta(a.directionDegrees,b.directionDegrees)>=45||a.directionType!==b.directionType));
+const HIGH_WIND_KT=25, GUSTY_WIND_KT=20;
+const windHeadline=(w:ParsedForecastWind|null)=>!w?"":w.speedKt>=HIGH_WIND_KT?"HIGH WINDS":
+  (w.gustKt??0)>=GUSTY_WIND_KT?"GUSTY WINDS":"";
+function windHazardIncreases(a:ParsedForecastWind|null,b:ParsedForecastWind|null) {
+  if(!b||!windHeadline(b))return false;
+  if(!a||!windHeadline(a))return true;
+  const g=b.gustKt??0, old=a.gustKt??0;
+  return (b.speedKt>=HIGH_WIND_KT&&(a.speedKt<HIGH_WIND_KT||b.speedKt-a.speedKt>=10)) ||
+    (g>=GUSTY_WIND_KT&&(old<GUSTY_WIND_KT||g-old>=8||old<40&&g>=40));
 }
 const windText=(w:ParsedForecastWind)=>w.directionType==="calm"?"CALM WIND":
   (w.directionDegrees===null?"VRB":String(w.directionDegrees).padStart(3,"0"))+" @ "+
@@ -118,6 +120,10 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const observedRank=currentBelowVfr?rank[observed.category!]:-1;
   const activePeriod=prevailing.find(p=>isTafPeriodActive(p,now));
   const activeForecastCategory=activePeriod?quality(activePeriod.weather,activePeriod.raw):"UNAVAILABLE";
+  // Preview the first upcoming wind regime even if similarly gusty winds
+  // are already forecast in the active group. Later like-for-like groups
+  // do not create more wind-only tiles simply because the direction shifts.
+  const firstUpcomingPrevailing=prevailing.find(p=>Date.parse(p.fromIso)>now);
   const candidates=[...prevailing,...timeline.overlays];
   const boardTop=boardForecastSelection(boardAlerts,now);
   const tempoParents=new Map<string,string>();
@@ -143,7 +149,9 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const rawVis=overlay&&p.weather.visibilitySm===null?base?.raw??"":p.raw;
     const category=quality({...w,visibilitySm:vis},rawVis), prevCat=prior?quality(prior,base?.raw):"UNAVAILABLE";
     const wind=overlay?parseForecastWindToken(p.raw):windAt(Math.max(start,now));
-    const windChange=windChanged(windAt(overlay?Math.max(start,now):start-1),wind);
+    const windTitle=windHeadline(wind);
+    const windIncrease=windHazardIncreases(windAt(overlay?Math.max(start,now):start-1),wind);
+    const upcomingWindPreview=!!windTitle&&!overlay&&p===firstUpcomingPrevailing;
     // U.S. non-convective LLWS is a prevailing forecast, not a TEMPO/PROB wind.
     const shear=overlay?null:llws(p.raw), prevShear=llws(base?.raw??"");
     const lowShear=!!shear, shearChange=lowShear&&shear?.[0].trim()!==prevShear?.[0].trim();
@@ -161,8 +169,8 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const stormEnds=!active&&!overlay&&!!prior?.codes.some(thunder)&&!codes.some(thunder)&&
       !timeline.overlays.some(group=>isTafPeriodActive(group,start)&&group.weather.codes.some(thunder));
     const endsLabel=stormEnds?(prior!.codes.some(code=>/^[+-]?TS/.test(code))?"TSTMS END":"VICINITY TSTMS END"):"";
-    const activeWindChange=active&&!overlay&&!!observed.wind&&windChanged(observed.wind,wind);
-    const displayWindChange=active&&!overlay?activeWindChange:windChange;
+    const activeWindChange=active&&!overlay&&!!observed.wind&&windHazardIncreases(observed.wind,wind);
+    const displayWindChange=active&&!overlay?activeWindChange:windIncrease||upcomingWindPreview;
     const moreRestrictiveThanObserved=observed.available&&observed.category&&observed.category!=="UNAVAILABLE"
       ? rank[category]>=1&&rank[category]>rank[observed.category] : rank[category]>=2;
     // A new ETA requires a future prevailing transition, not the already-valid
@@ -172,11 +180,11 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       (!prior&&currentBelowVfr&&rank[category]<observedRank)
     )?category:undefined;
     let include=overlay
-      ? weatherChange||windChange||shearChange||categoryChange&&rank[category]>rank[prevCat]||ceilingDrop||visDrop
+      ? weatherChange||windIncrease||shearChange||categoryChange&&rank[category]>rank[prevCat]||ceilingDrop||visDrop
       : active
         ? sigWeather&&!observedOngoing || lowShear ||
           moreRestrictiveThanObserved || activeWindChange
-        : weatherChange&&!observedOngoing || windChange || shearChange || categoryChange || ceilingDrop || visDrop;
+        : weatherChange&&!observedOngoing || displayWindChange || shearChange || categoryChange || ceilingDrop || visDrop;
     const groupMatches=!boardTop?.group||
       (/^PROB(30|40)/.test(boardTop.group)?boardTop.group.startsWith("PROB"+p.weather.probability):
         boardTop.group==="TEMPO"?p.weather.temporary:!overlay);
@@ -185,17 +193,17 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     include ||= stormEnds || boardMatch || !!recoveryCategory;
     // A conditional group may omit sky/vis. Do not generate an event just because
     // the inherited restrictive ceiling happens to already be in effect.
-    if(overlay&&include&&!p.weather.codes.length&&!windChange&&!lowShear&&!categoryChange&&!visDrop&&!p.weather.ceilingCoverage) include=false;
+    if(overlay&&include&&!p.weather.codes.length&&!windIncrease&&!lowShear&&!categoryChange&&!visDrop&&!p.weather.ceilingCoverage) include=false;
     // Open conditional windows stay forecasts. Stop repeating an already reported
     // condition unless this window also forecasts distinctly worse weather.
     if(overlay&&active&&observed.available&&sameCodes(observed.codes,codes)&&
-      rank[category]<=rank[observed.category??category]&&!lowShear&&!windChanged(observed.wind??null,wind)) include=false;
+      rank[category]<=rank[observed.category??category]&&!lowShear&&!windHazardIncreases(observed.wind??null,wind)) include=false;
     const nests=tempoParents.has(p.id);
     const anchors=[...tempoParents.values()].includes(p.id);
     if(!include&&!nests&&!anchors)continue;
     const improvementLabel=recoveryCategory?recoveryCategory+" EXPECTED":"";
     const recovery=recoveryCategory==="VFR";
-    const high=codes.some(severe)||(wind?.gustKt??0)>=40||lowShear;
+    const high=codes.some(severe)||(wind?.gustKt??0)>=40||windTitle==="HIGH WINDS"||lowShear;
     const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"?"blue":displayWindChange?"amber":"neutral";
     const metrics=futureWxMetrics(rawVis,vis,w.ceilingFt,w.ceilingUnlimited);
     const limitingMetrics=rank[category]>=1&&(categoryChange||ceilingDrop||visDrop||stormEnds||(active&&!overlay&&moreRestrictiveThanObserved))
@@ -205,7 +213,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const headlineQualifier=improvementLabel||restriction;
     const label=stormEndHeadline?[endsLabel,headlineQualifier].filter(Boolean).join(" · "):codes.length?futureWxLabel(boardMatch?boardTop!.codes:codes):
       lowShear?"LOW-LEVEL WIND SHEAR":improvementLabel||restriction||
-      (visDrop?"VISIBILITY CHANGE":ceilingDrop?"CEILING CHANGE":displayWindChange?"WIND CHANGE":"");
+      (visDrop?"VISIBILITY CHANGE":ceilingDrop?"CEILING CHANGE":displayWindChange?windTitle:"");
     if(!label)continue;
     const detail:string[]=[];
     if(p.weather.probability!==null)detail.push("PROB"+p.weather.probability);
@@ -220,8 +228,8 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     detail.push(...metrics.map(metric=>metric.text));
     rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)?end:undefined,timeZone),probability:p.weather.probability??undefined,
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
-      theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:label==="WIND CHANGE",
-      conditional:overlay,temporary:p.weather.temporary,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:displayWindChange||(wind?.gustKt??0)>=40});
+      theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:!!windTitle&&label===windTitle,
+      conditional:overlay,temporary:p.weather.temporary,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:!!windTitle});
   }
   // Keep a fog TEMPO with its baseline rather than taking a second tile.
   for(const [childId,baseId] of tempoParents) {
