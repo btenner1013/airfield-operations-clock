@@ -6,7 +6,7 @@ import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } 
 export type FutureWxTone = "blue"|"amber"|"red"|"magenta"|"green"|"neutral";
 type RestrictiveCategory = "MVFR"|"IFR"|"LIFR";
 type ForecastMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory|"VFR"|"UNAVAILABLE" };
-export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; } & {until:number};
+export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; shearLabel?:string; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; } & {until:number};
 const hour=3600000;
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
@@ -63,7 +63,8 @@ export function futureWxMetrics(raw:string,vis:number|null,ceiling:number|null,c
   if(vis!==null)items.push({kind:"VIS",text:/\bCAVOK\b/.test(raw)?"VIS ≥10 KM":"VIS "+reportVis(raw,vis)+" SM",category:visCat});
   return items;
 }
-const llws=(raw:string)=>/(?:^|\s)WS\d{3}\/\d{5,6}KT(?=\s|[=.,;]|$)/.test(raw);
+const llws=(raw:string)=>raw.match(/(?:^|\s)WS(\d{3})\/(\d{3})(\d{2,3})KT(?=\s|[=.,;]|$)/);
+const shearText=(group:RegExpMatchArray)=>group[2]+" @ "+group[3]+" kts at "+(Number(group[1])*100).toLocaleString("en-US")+" ft AGL";
 type Output={rows:FutureWxEvent[];empty:string|null;recoveryStatus?:string};
 type Observation = { codes:string[]; available:boolean; category?:ReturnType<typeof quality>; wind?:ParsedForecastWind|null };
 // Mirrors the publisher's UTC start-window rule; never infer dates from PSBL text.
@@ -131,7 +132,9 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const category=quality({...w,visibilitySm:vis},rawVis), prevCat=prior?quality(prior,base?.raw):"UNAVAILABLE";
     const wind=overlay?parseForecastWindToken(p.raw):windAt(Math.max(start,now));
     const windChange=windChanged(windAt(overlay?Math.max(start,now):start-1),wind);
-    const lowShear=llws(p.raw), prevShear=llws(base?.raw??"");
+    // U.S. non-convective LLWS is a prevailing forecast, not a TEMPO/PROB wind.
+    const shear=overlay?null:llws(p.raw), prevShear=llws(base?.raw??"");
+    const lowShear=!!shear, shearChange=lowShear&&shear?.[0].trim()!==prevShear?.[0].trim();
     const categoryChange=category!=="UNAVAILABLE"&&prevCat!=="UNAVAILABLE"&&category!==prevCat;
     const ceilingDrop=w.ceilingFt!==null && w.ceilingFt<=3000 && (prior?.ceilingFt==null||prior.ceilingFt-w.ceilingFt>=500);
     const visDrop=vis!==null && (prior?.visibilitySm??0)-vis>=3;
@@ -157,11 +160,11 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       (!prior&&currentBelowVfr&&rank[category]<observedRank)
     )?category:undefined;
     let include=overlay
-      ? weatherChange||windChange||lowShear&&!prevShear||categoryChange&&rank[category]>rank[prevCat]||ceilingDrop||visDrop
+      ? weatherChange||windChange||shearChange||categoryChange&&rank[category]>rank[prevCat]||ceilingDrop||visDrop
       : active
         ? sigWeather&&!observedOngoing || lowShear ||
           moreRestrictiveThanObserved || activeWindChange
-        : weatherChange&&!observedOngoing || windChange || lowShear&&!prevShear || categoryChange || ceilingDrop || visDrop;
+        : weatherChange&&!observedOngoing || windChange || shearChange || categoryChange || ceilingDrop || visDrop;
     const groupMatches=!boardTop?.group||
       (/^PROB(30|40)/.test(boardTop.group)?boardTop.group.startsWith("PROB"+p.weather.probability):
         boardTop.group==="TEMPO"?p.weather.temporary:!overlay);
@@ -197,23 +200,16 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     if(p.weather.temporary)detail.push("TEMPO");
     const remainingCodes=boardMatch?codes.filter(code=>!boardTop!.codes.includes(code)):[];
     if(remainingCodes.length)detail.push(futureWxLabel(remainingCodes));
-    // Only call a fallback "prevailing wind" if it is known across the entire
-    // conditional window. Don't label it as the wind expected in the storm.
-    const firstPrev=overlay&&!wind?windAt(Math.max(start,now)):null;
-    const lastPrev=overlay&&!wind?windAt(end-1):null;
-    const prevailingText=firstPrev&&lastPrev?(firstPrev.raw===lastPrev.raw&&
-      (timeline.windPeriods??[]).filter(period=>Date.parse(period.fromIso)<end&&Date.parse(period.toIso)>Math.max(start,now))
-        .every(period=>period.wind?.raw===firstPrev.raw)?"PREV WIND "+windText(firstPrev):"PREV WIND VARIES"):"";
-    const windLabel=wind?windText(wind):prevailingText;
-    if(lowShear&&codes.length)detail.push("LOW-LEVEL WIND SHEAR");
+    // Do not borrow the prevailing surface wind for a conditional forecast.
+    const windLabel=wind?windText(wind):"";
     if(endsLabel&&!stormEndHeadline)detail.push(endsLabel);
     if(improvementLabel&&label!==improvementLabel&&!stormEndHeadline)detail.push(improvementLabel);
     else if(!improvementLabel&&rank[category]>=1&&label!==restriction&&!(stormEndHeadline&&restriction))detail.push(category);
     detail.push(...metrics.map(metric=>metric.text));
-    rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||codes.some(severe)?end:undefined),probability:p.weather.probability??undefined,
+    rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)?end:undefined),probability:p.weather.probability??undefined,
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
       theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:label==="WIND CHANGE",
-      conditional:overlay,boardTop:boardMatch,metrics,recoveryCategory,windLabel,windSignificant:displayWindChange||(wind?.gustKt??0)>=40});
+      conditional:overlay,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:displayWindChange||(wind?.gustKt??0)>=40});
   }
   // Keep a fog TEMPO with its baseline rather than taking a second tile.
   for(const [childId,baseId] of tempoParents) {
@@ -225,10 +221,10 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     rows.splice(rows.indexOf(child),1);
   }
   // Keep a later-starting chance of thunderstorms within its prevailing
-  // vicinity-thunderstorm window. Never fold chances across an FM boundary.
+  // vicinity-thunderstorm window, or a separate wind-shear window. Never fold across an FM boundary.
   for(const child of [...rows]) {
     if(child.probability===undefined||!child.codes.some(code=>/^[+-]?TS/.test(code)))continue;
-    const parent=rows.find(row=>!row.conditional&&row.start<child.start&&row.until>=child.until&&row.codes.includes("VCTS"));
+    const parent=rows.find(row=>!row.conditional&&(row.start<child.start||!!row.shearLabel&&row.start===child.start)&&row.until>=child.until&&(row.codes.includes("VCTS")||row.shearLabel));
     if(!parent)continue;
     (parent.chances??=[]).push(child);
     parent.boardTop ||= child.boardTop;

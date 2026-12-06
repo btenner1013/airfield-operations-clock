@@ -40,6 +40,9 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
               return <span key={index}>{index>0&&" · "}{metric?metricPart(metric):colorFlightCategory(part)}</span>;
             })}
           </span>}
+          {r.shearLabel&&<span className="future-wx-detail future-wx-shear" title="Forecast wind from this direction and at this speed at the stated height above ground">
+            {r.label!=="LOW-LEVEL WIND SHEAR"&&<strong>WIND SHEAR: </strong>}<span>{r.shearLabel}</span>
+          </span>}
         </div>
         <strong className="future-wx-est-temperature" title={estimate===null?"Forecast temperature unavailable":"Estimated temperature at the start of this forecast window, or the current hour if already active"}
           aria-label={estimate===null?"Estimated temperature unavailable":`Estimated ${estimate} degrees Fahrenheit`}>
@@ -48,13 +51,13 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
         {r.tempo?.map(t=><div className="future-wx-tempo" key={t.id}>
           <span className="future-wx-stamp">{t.stamp}</span>
           <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={t.theme} codes={t.codes}/></span>
-          <span className="future-wx-detail"><b>TEMPO {t.label}</b>{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
+          <span className="future-wx-detail"><b>TEMPO {t.label}</b>{t.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={t.windSignificant}>{t.windLabel}</span></>}{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
         </div>)}
         {r.chances?.map(chance=><div className="future-wx-tempo future-wx-chance" key={chance.id}>
           <span className="future-wx-stamp">{chance.stamp}</span>
           <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={chance.theme} codes={chance.codes}/></span>
           <span className="future-wx-detail"><b>{chance.probability}% CHANCE OF {chance.label.replace(/^PSBL /,"")}</b>
-            {chance.windLabel&&chance.windLabel!==r.windLabel&&chance.windLabel!=="PREV WIND "+r.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
+            {chance.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
             {chance.detail.split(" · ").filter(part=>part!=="PROB"+chance.probability).map((part,index)=>{
               const metric=chance.metrics?.find(m=>m.text===part);
               return <Fragment key={index}> · {metric?metricPart(metric):colorFlightCategory(part)}</Fragment>;

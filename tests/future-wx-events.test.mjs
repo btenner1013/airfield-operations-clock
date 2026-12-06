@@ -109,7 +109,7 @@ test('matching Board alert keeps its identity beside prevailing showers at the s
  assert.equal(rows[1].boardTop,true);
  assert.equal(rows[0].windLabel,'140 @ 10 kts');
  assert.equal(rows[0].windSignificant,false);
- assert.equal(rows[1].windLabel,'PREV WIND 140 @ 10 kts');
+ assert.equal(rows[1].windLabel,'');
  assert.equal(rows.length,3);
 });
 test('an observed or mismatched Board alert cannot replace a verified forecast row',()=>{
@@ -118,9 +118,9 @@ test('an observed or mismatched Board alert cannot replace a verified forecast r
    assert.ok(fromBoard(taf,[wrong],'2026-12-03T14:00:00Z').rows.every(r=>!r.boardTop));
  }
 });
-test('conditional wind is separate from the prevailing wind and variable windows are not frozen',()=>{
+test('conditional wind is shown only when it is explicitly forecast',()=>{
  const taf='TAF KMEM 030532Z 0306/0412 16005KT P6SM BKN250 PROB30 0318/0322 3SM TSRA BKN015CB FM032000 22012KT P6SM SCT030';
- assert.equal(fromBoard(taf,[]).rows.find(r=>r.conditional).windLabel,'PREV WIND VARIES');
+ assert.equal(fromBoard(taf,[]).rows.find(r=>r.conditional).windLabel,'');
  assert.equal(fromBoard(taf.replace('3SM TSRA','23020G32KT 3SM TSRA'),[]).rows.find(r=>r.conditional).windLabel,'230 @ 20 G32 kts');
 });
 
@@ -317,4 +317,26 @@ test('storm end matters without a wind shift and is withheld while an overlay st
  assert.equal(talk(before).rows.at(-1).label,'TSTMS END · MVFR CEILING');
  const crossing='16006KT 4SM -TSRA OVC015CB FM030800 16006KT P6SM OVC018 TEMPO 0307/0309 2SM TSRA OVC012CB';
  assert.ok(talk(crossing).rows.every(row=>!row.label.includes('TSTMS END')));
+});
+
+test('wind shear identifies aloft wind separately and changes with each FM group',()=>{
+ const {rows}=talk('14010KT P6SM OVC035 FM030400 14010KT P6SM OVC035 WS020/17045KT FM030900 14010KT P6SM OVC035 WS020/19050KT FM031700 14010KT P6SM OVC035');
+ assert.deepEqual(rows.map(r=>[r.stamp,r.label,r.windLabel,r.shearLabel]),[
+  ['04:00z–09:00z','LOW-LEVEL WIND SHEAR','140 @ 10 kts','170 @ 45 kts at 2,000 ft AGL'],
+  ['09:00z–17:00z','LOW-LEVEL WIND SHEAR','140 @ 10 kts','190 @ 50 kts at 2,000 ft AGL']]);
+});
+
+test('Dec 6 KMEM forecast keeps both shear windows and a wind-free PROB30 inside the first one',()=>{
+ const t='2026-12-06T02:20:00Z';
+ const raw='TAF KMEM 060147Z 0602/0706 20005KT 6SM -SHRA BKN025 OVC040 FM060400 14010KT 6SM -SHRA SCT015 OVC035 WS020/17045KT PROB30 0605/0609 4SM TSRA BKN015CB FM060900 18014G24KT 3SM TSRA BKN008 OVC015CB WS020/19050KT FM061700 21014G25KT P6SM OVC018 FM062300 24013G21KT P6SM SCT025 FM070300 28010KT P6SM BKN025';
+ const timeline=parseStructuredTaf(raw,new Date(t));
+ const {rows}=buildFutureWxEvents(timeline,Date.parse(t),{available:true,category:'VFR',codes:['RA','BR']});
+ assert.equal(rows.length,3);
+ assert.deepEqual(rows.slice(1).map(r=>[r.stamp,r.windLabel,r.shearLabel]),[
+   ['04:00z–09:00z','140 @ 10 kts','170 @ 45 kts at 2,000 ft AGL'],
+   ['09:00z–17:00z','180 @ 14 G24 kts','190 @ 50 kts at 2,000 ft AGL'],
+ ]);
+ assert.equal(rows[1].chances[0].stamp,'05:00z–09:00z');
+ assert.equal(rows[1].chances[0].windLabel,'');
+ assert.equal(rows[1].chances[0].shearLabel,undefined);
 });

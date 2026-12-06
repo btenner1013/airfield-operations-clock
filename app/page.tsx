@@ -851,7 +851,7 @@ export default function Home() {
                 const precipText=formatForecastProbability(f.operationalWeather?.probability,f.precipitationProbability);
                 const cigText=skyDisplay.detail;
                 const forecastWind=formatForecastWind(f,weather,Date.now());
-                const windLabel=f.operationalWeather?.temporary||f.operationalWeather?.probability?"PREV WIND":"WIND";
+                const showForecastWind=!f.operationalWeather?.temporary&&!f.operationalWeather?.probability;
 
                 return (
                   <div key={`${f.time}-${i}`} className="forecast-item-tile" data-category={f.operationalWeather?.category || "unknown"}>
@@ -860,7 +860,7 @@ export default function Home() {
                     <div className="forecast-content-col">
                       <b className="forecast-condition">{conditionLabel}</b>
                       <span className="forecast-meta-detail"><span className="forecast-probability">{precipText}</span>{cigText && <span>{cigText}</span>}</span>
-                      <span className="forecast-wind" data-state={forecastWind.state} title={forecastWind.detail}><span className="forecast-wind-label">{windLabel}</span><b>{forecastWind.text}</b></span>
+                      {showForecastWind&&<span className="forecast-wind" data-state={forecastWind.state} title={forecastWind.detail}><span className="forecast-wind-label">WIND</span><b>{forecastWind.text}</b></span>}
                     </div>
                     <strong className="forecast-temp">{f.temperatureF}°<small>F</small></strong>
                   </div>

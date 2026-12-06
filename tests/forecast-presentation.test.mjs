@@ -117,7 +117,7 @@ test("forecast row shows separate compact wind without replacing weather, cloud,
   const css = readFileSync(new URL("../app/information-bar.css",import.meta.url),"utf8");
   assert.match(page,/formatForecastWind\(f,weather,Date.now\(\)\)/);
   assert.match(page,/className="forecast-wind" data-state=\{forecastWind.state\} title=\{forecastWind.detail\}/);
-  assert.match(page,/temporary\|\|f.operationalWeather\?\.probability\?"PREV WIND":"WIND"/);
+  assert.match(page,/showForecastWind=!f.operationalWeather\?\.temporary&&!f.operationalWeather\?\.probability/);
   for (const value of ["{conditionLabel}","{precipText}","{cigText}","{f.temperatureF}","{forecastWind.text}"]) assert.ok(page.includes(value),value);
   assert.match(css,/forecast-wind b \{ white-space: nowrap/);
   assert.match(css,/forecast-wind \{ font-size: 7px/);

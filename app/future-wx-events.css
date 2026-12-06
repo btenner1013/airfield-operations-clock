@@ -83,3 +83,7 @@
 .future-wx-tempo .future-wx-detail { grid-column:3 / -1; }
 
 .future-wx-card .panel-title .future-wx-recovery-status { color:#c3d0d9; letter-spacing:.02em; font-weight:700; }
+
+.future-wx-shear { color: #ffcf82; font-weight: 700; overflow-wrap: normal; }
+.future-wx-copy .future-wx-shear strong { font-size: inherit; white-space: nowrap; }
+.future-wx-shear > span { display: inline-block; max-width: 100%; }
