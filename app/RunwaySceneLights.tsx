@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { edgeDistanceContrast, runwayArt, runwayArtCrop, runwayLampPosition, runwayLampProfile, screenLamps, type LampColor } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
 import {obstructionAnchor, obstructionAppearance, obstructionPoles} from "./obstructionSceneLights";
@@ -8,7 +8,7 @@ const colors:Record<LampColor,[string,string]>={
   white:["#fffdf0","#fff4c9"], amber:["#ffe789","#ffb93f"], red:["#ff8271","#f04031"], green:["#a6ffe0","#35ed9d"],
 };
 const marker=(n:number)=>Number(n.toFixed(3));
-export default function RunwaySceneLights(props:Parameters<typeof runwayLampProfile>[0]&{poleScene?:string}){
+export default function RunwaySceneLights(props:Parameters<typeof runwayLampProfile>[0]&{poleScene?:string;photoEdgeWeight?:number}){
   const profile=runwayLampProfile(props);
   const svg=useRef<SVGSVGElement>(null);
   const [viewBox,setViewBox]=useState<string|null>(null);
@@ -29,7 +29,8 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
   },[!!profile]);
   if(!profile)return null;
   return <svg ref={svg} className="runway-scene-lights" viewBox={viewBox??`0 0 ${runwayArt.width} ${runwayArt.height}`} preserveAspectRatio={viewBox?"none":"xMidYMid slice"}
-    aria-hidden="true" focusable="false" data-runway-lighting={profile.mode}>
+    aria-hidden="true" focusable="false" data-runway-lighting={profile.mode}
+    style={{"--scene-photo-edge-gain":marker(1-Math.max(0,Math.min(1,props.photoEdgeWeight??0))*(profile.fog?.78:1))} as CSSProperties}>
     <defs>
       {Object.entries(colors).map(([key,[core,halo]])=><radialGradient key={key} id={"scene-lamp-"+key}>
         <stop offset="0" stopColor={core} stopOpacity=".98"/><stop offset=".22" stopColor={halo} stopOpacity=".78"/>
@@ -72,7 +73,7 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       const fogGlow=profile.fog&&foreground>.12;
       const [color]=colors[l.color];
       const x=marker(p.x),y=marker(p.y);
-      return <g key={i} opacity={marker(attenuation)} data-lamp={l.kind} data-color={l.color} data-far-edge={farEdge>0?marker(farEdge):undefined}>
+      return <g key={i} opacity={marker(attenuation)} data-lamp={l.kind} data-color={l.color} style={l.kind==="edge"&&l.color==="white"?{"--scene-lamp-opacity":marker(attenuation)} as CSSProperties:undefined} data-far-edge={farEdge>0?marker(farEdge):undefined}>
         {profile.wet&&l.kind!=="tdz"&&l.color==="white"&&l.distance<2600&&<ellipse cx={x} cy={marker(y+size*3)}
           rx={marker(size*.8)} ry={marker(size*4)} fill="url(#scene-lamp-wet)"/>}
         {l.kind==="edge"&&foreground>.20&&<ellipse cx={x} cy={marker(y+brightSize*.7)}
