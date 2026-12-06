@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { runwayArt, runwayArtCrop, runwayLampProfile } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
 import {daytimeEdgeLamps,foregroundTouchdownBars,showsDaytimeEdgeLights,touchdownSceneAppearance,touchdownSceneBars} from "./touchdownSceneLights";
+import {nightRunwayArtworkLights} from "./nightRunwayArtworkLights";
 import {obstructionAnchor, obstructionAppearance, obstructionPoles} from "./obstructionSceneLights";
 
 const marker=(n:number)=>Number(n.toFixed(3));
@@ -27,18 +28,31 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
   },[!!profile]);
   if(!profile)return null;
   return <svg ref={svg} className="runway-scene-lights" viewBox={viewBox??`0 0 ${runwayArt.width} ${runwayArt.height}`} preserveAspectRatio={viewBox?"none":"xMidYMid slice"}
-    aria-hidden="true" focusable="false" data-runway-lighting={profile.mode}>
+    aria-hidden="true" focusable="false" data-runway-lighting={profile.mode} data-lighting-night={props.night>=.6?"1":undefined}>
     <defs>
       <radialGradient id="scene-pole-red">
-        <stop offset="0" stopColor="#ffe5c9" stopOpacity="1"/>
-        <stop offset=".22" stopColor="#ff514b" stopOpacity=".92"/>
-        <stop offset=".53" stopColor="#ff2042" stopOpacity=".44"/>
-        <stop offset="1" stopColor="#ff0c31" stopOpacity="0"/>
+        <stop offset="0" stopColor="#ff9d72" stopOpacity=".96"/>
+        <stop offset=".20" stopColor="#ff694e" stopOpacity=".88"/>
+        <stop offset=".43" stopColor="#ff352f" stopOpacity=".50"/>
+        <stop offset=".73" stopColor="#ff2638" stopOpacity=".12"/>
+        <stop offset="1" stopColor="#ff2638" stopOpacity="0"/>
+      </radialGradient>
+      <radialGradient id="scene-pole-lens">
+        <stop offset="0" stopColor="#fff4dd" stopOpacity="1"/>
+        <stop offset=".31" stopColor="#ffddbd" stopOpacity=".96"/>
+        <stop offset=".59" stopColor="#ff714d" stopOpacity=".66"/>
+        <stop offset="1" stopColor="#ff463a" stopOpacity="0"/>
       </radialGradient>
       <radialGradient id="scene-touchdown-white">
-        <stop offset="0" stopColor="#fff7db" stopOpacity=".72"/>
-        <stop offset=".38" stopColor="#fff7db" stopOpacity=".36"/>
-        <stop offset="1" stopColor="#fff7db" stopOpacity="0"/>
+        <stop offset="0" stopColor="#fffaf0" stopOpacity=".94"/>
+        <stop offset=".26" stopColor="#fff8dc" stopOpacity=".58"/>
+        <stop offset=".57" stopColor="#fff2ce" stopOpacity=".16"/>
+        <stop offset="1" stopColor="#fff2ce" stopOpacity="0"/>
+      </radialGradient>
+      <radialGradient id="scene-runway-baked-warm">
+        <stop offset="0" stopColor="#ffebbd" stopOpacity=".88"/>
+        <stop offset=".37" stopColor="#ffc981" stopOpacity=".44"/>
+        <stop offset="1" stopColor="#ffb46c" stopOpacity="0"/>
       </radialGradient>
     </defs>
     {obstructionPoles.map((pole,i)=>{
@@ -49,15 +63,23 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
         <circle cx={anchor.x} cy={anchor.y} r={marker(light.halo)} fill="url(#scene-pole-red)"/>
         {/* Baked bulbs use their registered center too: brighten the
             existing bulb, never draw a second point beside it. */}
-        <circle data-pole-bulb-rim="" cx={anchor.x} cy={anchor.y} r={marker(light.core*.91)} fill="#ff6556"/>
-        <circle data-pole-bulb-core="" cx={anchor.x} cy={anchor.y} r={marker(light.core*.69)} fill="#fff5df"/>
+        <circle data-pole-bulb-rim="" cx={anchor.x} cy={anchor.y} r={marker(light.core*1.72)} fill="url(#scene-pole-lens)"/>
+        <ellipse data-pole-bulb-core="" cx={anchor.x} cy={anchor.y} rx={marker(light.core*.92)} ry={marker(light.core*.77)} fill="#fff5df"/>
       </g>;
+    })}
+    {nightRunwayArtworkLights(props.poleScene).map(([x,y,radius,tint],i)=>{
+      const receding=1-Math.min(1,Math.max(0,(y-535)/115));
+      const opacity=(profile.fog||profile.snow||profile.wet ? .78 : .88)
+        *Math.exp(-(100+850*receding)/profile.range);
+      return <circle key={`baked-${i}`} data-baked-runway-glow="" cx={x} cy={y}
+        r={marker(radius*(profile.fog?4.6:3.85))} opacity={marker(opacity)}
+        fill={`url(#${tint==="r"?"scene-pole-red":tint==="a"?"scene-runway-baked-warm":"scene-touchdown-white"})`}/>;
     })}
     {showsDaytimeEdgeLights(props.poleScene)&&daytimeEdgeLamps().map((lamp,i)=>{
       const opacity=(profile.wet||profile.fog||profile.snow ? .84 : 1)*Math.exp(-(140+1800*lamp.receding)/profile.range);
       return <g key={"daytime-edge-"+i} data-daytime-edge={i} opacity={marker(opacity)}>
-        <circle cx={marker(lamp.x)} cy={marker(lamp.y)} r={marker(lamp.radius*(profile.fog?3.25:2.75))} fill="url(#scene-touchdown-white)"/>
-        <ellipse cx={marker(lamp.x)} cy={marker(lamp.y)} rx={marker(lamp.radius)} ry={marker(lamp.radius*.78)} fill="#fffbea"/>
+        <circle cx={marker(lamp.x)} cy={marker(lamp.y)} r={marker(lamp.radius*(profile.fog?4.2:3.3))} fill="url(#scene-touchdown-white)"/>
+        <ellipse cx={marker(lamp.x)} cy={marker(lamp.y)} rx={marker(lamp.radius*1.20)} ry={marker(lamp.radius*.94)} fill="#fffbea"/>
       </g>;
     })}
     {[...foregroundTouchdownBars(props.poleScene),...touchdownSceneBars(props.poleScene)].map(bar=>{
@@ -65,8 +87,8 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       if(light.opacity<.025)return null;
       return <g key={`tdz-${bar.side}-${bar.i}`} data-scene-tdz={bar.i+1} data-tdz-side={bar.side} data-tdz-foreground={bar.i<0?bar.i:undefined} opacity={marker(light.opacity)}>
         {bar.bulbs.map((x,i)=><g key={i}>
-          <circle cx={marker(x)} cy={marker(bar.y)} r={marker(bar.radius*light.haloScale)} fill="url(#scene-touchdown-white)"/>
-          <ellipse cx={marker(x)} cy={marker(bar.y)} rx={marker(bar.radius)} ry={marker(bar.radius*.77)} fill="#fffbea"/>
+          <circle cx={marker(x)} cy={marker(bar.y)} r={marker(bar.radius*light.haloScale*1.32)} fill="url(#scene-touchdown-white)"/>
+          <ellipse cx={marker(x)} cy={marker(bar.y)} rx={marker(bar.radius*1.18)} ry={marker(bar.radius*.93)} fill="#fffbea"/>
         </g>)}
       </g>;
     })}

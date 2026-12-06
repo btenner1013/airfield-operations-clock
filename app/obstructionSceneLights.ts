@@ -16,7 +16,7 @@ export function obstructionAppearance(p:Pole,view:View){
   const haze=view.fog?1.45:view.wet||view.snow?1.16:1;
   const opacity=transmission*(.91+.09*darkness);
   if(opacity<.037)return null;
-  const core=1.08+1.57*Math.exp(-p.d/1750);
+  const core=1.15+2.33*Math.exp(-p.d/1750);
   return {opacity,core,halo:core*(3.8+darkness*.65)*haze};
 }
 

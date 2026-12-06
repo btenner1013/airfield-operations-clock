@@ -149,3 +149,15 @@ test('foreground rows add five lights per side ahead of the nearest registered p
  assert.equal(edge.length,28);
  assert.ok(edge.every((l,i)=>l.y===edge[i^(1)].y&&Math.abs(l.x+edge[i^1].x-1678)<.001));
 });
+
+test('night glow only enhances unique registered light pixels on matching night plates', async()=>{
+ const {nightRunwayArtworkLights}=await import('../app/nightRunwayArtworkLights.ts');
+ for(const scene of ['clear','partly-cloudy','overcast','rain','fog','snow','thunderstorm']){
+  assert.equal(nightRunwayArtworkLights(scene+'-day').length,0);
+  const lamps=nightRunwayArtworkLights(scene+'-night');
+  assert.ok(lamps.length>=10);
+  assert.equal(new Set(lamps.map(([x,y])=>x+':'+y)).size, lamps.length);
+  assert.ok(lamps.every(([x,y,r,t])=>x>=0&&x<1672&&y>=526&&y<=855&&r>0&&r<=3.3&&['w','a','r'].includes(t)));
+ }
+ assert.equal(nightRunwayArtworkLights().length,0);
+});
