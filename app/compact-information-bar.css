@@ -32,10 +32,8 @@
   .current-weather-stats { gap: 6px; padding-top: 5px; }
   .current-weather-stats > div { gap: 3px; }
   .current-weather-stats > div + div { padding-left: 7px; }
-  .current-weather-stats span { font-size: clamp(10px, 2.5cqw, 13px); }
+  .current-weather-stats > div > span { font-size: clamp(10px, 2.5cqw, 13px); }
   .current-weather-stats strong { font-size: clamp(18px, 4.5cqw, 26px); }
-  .current-weather-stats .current-ceiling span { font-size: clamp(12px, 3cqw, 16px); }
-  .current-weather-stats .current-ceiling strong { font-size: clamp(17px, 4.3cqw, 25px); }
 
   .wind-card .wind-main-stacked { height: auto; flex: 1; gap: 5px; padding-top: 5px; }
   .wind-dial { max-width: 122px; }
@@ -91,7 +89,7 @@
 @media (min-width: 1200px) and (min-height: 701px) and (orientation: landscape) {
   .burn-shift > .info > .panel > .panel-title { font-size: clamp(12px,.7vw,17px); }
   .info .current-condition { font-size: clamp(16px,4.5cqw,25px); }
-  .info .current-weather-stats span { font-size: clamp(11px,3cqw,15px); }
+  .info .current-weather-stats > div > span { font-size: clamp(11px,3cqw,15px); }
   .info .current-weather-stats strong { font-size: clamp(19px,5.25cqw,28px); }
   .info .wind-flight-meta-centered .wind-vis-tag,
   .info .wind-flight-meta-centered .wind-vis-tag strong { font-size: clamp(17px,7.2cqw,25px); }

@@ -38,11 +38,13 @@ test("instrument CSS is scoped away from wind, rail, clocks, scene and footer", 
   for (const text of ["clockText", "metarDiagnostic", "tafDiagnostic", "feedDiagnostic", "popDiagnostic", "PRESS F11 FOR FULL SCREEN"]) assert.ok(page.includes(text));
 });
 
-test("ceiling label and value grow independently with wrapping and viewport fallbacks",()=>{
- assert.match(css,/\.current-weather-stats \.current-ceiling span \{ font-size: clamp\(11px, 4cqw, 15px\)/);
- assert.match(css,/\.current-weather-stats \.current-ceiling strong \{ font-size: clamp\(14px, 5cqw, 22px\); line-height: 1\.25; white-space: normal; overflow-wrap: anywhere/);
- assert.match(css,/\.current-ceiling strong \{ font-size: 28px/);
- assert.match(css,/\.current-ceiling strong \{ font-size: 11px/);
+test("ceiling inherits the other weather readout sizes while retaining wrapping",()=>{
+ const compact=readFileSync(new URL("../app/compact-information-bar.css",import.meta.url),"utf8");
+ for(const source of [css,compact]){
+   assert.match(source,/\.current-weather-stats > div > span \{ font(?:-size)?:/);
+   assert.doesNotMatch(source,/\.current-weather-stats \.current-ceiling (?:span|strong) \{[^}]*font-size:/);
+ }
+ assert.match(css,/\.current-ceiling strong \{ white-space: normal; overflow-wrap: anywhere/);
  assert.match(css,/\.current-weather-stats strong \{[^}]*clamp\(15px, 5\.5cqw, 22px\)/);
  assert.match(css,/min-width: 0/);
  for(const label of ['UNAVAILABLE','UNLIMITED (UNL)','effBase.toLocaleString()'])assert.ok(page.includes(label));
