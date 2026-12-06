@@ -32,9 +32,9 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
     <defs>
       <radialGradient id="scene-pole-red">
         <stop offset="0" stopColor="#ff9d72" stopOpacity=".96"/>
-        <stop offset=".20" stopColor="#ff694e" stopOpacity=".88"/>
-        <stop offset=".43" stopColor="#ff352f" stopOpacity=".50"/>
-        <stop offset=".73" stopColor="#ff2638" stopOpacity=".12"/>
+        <stop offset=".20" stopColor="#ff694e" stopOpacity=".98"/>
+        <stop offset=".43" stopColor="#ff4336" stopOpacity=".62"/>
+        <stop offset=".73" stopColor="#ff2638" stopOpacity=".21"/>
         <stop offset="1" stopColor="#ff2638" stopOpacity="0"/>
       </radialGradient>
       <radialGradient id="scene-pole-lens">
@@ -44,14 +44,14 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
         <stop offset="1" stopColor="#ff463a" stopOpacity="0"/>
       </radialGradient>
       <radialGradient id="scene-touchdown-white">
-        <stop offset="0" stopColor="#fffaf0" stopOpacity=".94"/>
-        <stop offset=".26" stopColor="#fff8dc" stopOpacity=".58"/>
-        <stop offset=".57" stopColor="#fff2ce" stopOpacity=".16"/>
+        <stop offset="0" stopColor="#fffdf7" stopOpacity="1"/>
+        <stop offset=".26" stopColor="#fff8dc" stopOpacity=".74"/>
+        <stop offset=".57" stopColor="#fff2ce" stopOpacity=".29"/>
         <stop offset="1" stopColor="#fff2ce" stopOpacity="0"/>
       </radialGradient>
       <radialGradient id="scene-runway-baked-warm">
-        <stop offset="0" stopColor="#ffebbd" stopOpacity=".88"/>
-        <stop offset=".37" stopColor="#ffc981" stopOpacity=".44"/>
+        <stop offset="0" stopColor="#fff2d4" stopOpacity="1"/>
+        <stop offset=".37" stopColor="#ffdba0" stopOpacity=".59"/>
         <stop offset="1" stopColor="#ffb46c" stopOpacity="0"/>
       </radialGradient>
     </defs>
@@ -60,11 +60,11 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       if(!light)return null;
       const anchor=obstructionAnchor(i,props.poleScene);
       return <g key={"pole"+i} data-scene-pole={i+1} opacity={marker(light.opacity)}>
-        <circle cx={anchor.x} cy={anchor.y} r={marker(light.halo)} fill="url(#scene-pole-red)"/>
+        <circle cx={anchor.x} cy={anchor.y} r={marker(light.halo*profile.lampHaloScale)} fill="url(#scene-pole-red)"/>
         {/* Baked bulbs use their registered center too: brighten the
             existing bulb, never draw a second point beside it. */}
-        <circle data-pole-bulb-rim="" cx={anchor.x} cy={anchor.y} r={marker(light.core*1.72)} fill="url(#scene-pole-lens)"/>
-        <ellipse data-pole-bulb-core="" cx={anchor.x} cy={anchor.y} rx={marker(light.core*.92)} ry={marker(light.core*.77)} fill="#fff5df"/>
+        <circle data-pole-bulb-rim="" cx={anchor.x} cy={anchor.y} r={marker(light.core*1.86)} fill="url(#scene-pole-lens)"/>
+        <ellipse data-pole-bulb-core="" cx={anchor.x} cy={anchor.y} rx={marker(light.core*1.08)} ry={marker(light.core*.90)} fill="#fff5df"/>
       </g>;
     })}
     {nightRunwayArtworkLights(props.poleScene).map(([x,y,radius,tint],i)=>{
@@ -72,14 +72,14 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       const opacity=(profile.fog||profile.snow||profile.wet ? .78 : .88)
         *Math.exp(-(100+850*receding)/profile.range);
       return <circle key={`baked-${i}`} data-baked-runway-glow="" cx={x} cy={y}
-        r={marker(radius*(profile.fog?4.6:3.85))} opacity={marker(opacity)}
+        r={marker(radius*(profile.fog?4.6:3.85)*profile.lampHaloScale)} opacity={marker(opacity)}
         fill={`url(#${tint==="r"?"scene-pole-red":tint==="a"?"scene-runway-baked-warm":"scene-touchdown-white"})`}/>;
     })}
     {showsDaytimeEdgeLights(props.poleScene)&&daytimeEdgeLamps().map((lamp,i)=>{
       const opacity=(profile.wet||profile.fog||profile.snow ? .84 : 1)*Math.exp(-(140+1800*lamp.receding)/profile.range);
       return <g key={"daytime-edge-"+i} data-daytime-edge={i} opacity={marker(opacity)}>
-        <circle cx={marker(lamp.x)} cy={marker(lamp.y)} r={marker(lamp.radius*(profile.fog?4.2:3.3))} fill="url(#scene-touchdown-white)"/>
-        <ellipse cx={marker(lamp.x)} cy={marker(lamp.y)} rx={marker(lamp.radius*1.20)} ry={marker(lamp.radius*.94)} fill="#fffbea"/>
+        <circle cx={marker(lamp.x)} cy={marker(lamp.y)} r={marker(lamp.radius*(profile.fog?4.2:3.3)*profile.lampHaloScale)} fill="url(#scene-touchdown-white)"/>
+        <ellipse cx={marker(lamp.x)} cy={marker(lamp.y)} rx={marker(lamp.radius*1.20*profile.lampCoreScale)} ry={marker(lamp.radius*.94*profile.lampCoreScale)} fill="#fffbea"/>
       </g>;
     })}
     {[...foregroundTouchdownBars(props.poleScene),...touchdownSceneBars(props.poleScene)].map(bar=>{
@@ -87,8 +87,8 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       if(light.opacity<.025)return null;
       return <g key={`tdz-${bar.side}-${bar.i}`} data-scene-tdz={bar.i+1} data-tdz-side={bar.side} data-tdz-foreground={bar.i<0?bar.i:undefined} opacity={marker(light.opacity)}>
         {bar.bulbs.map((x,i)=><g key={i}>
-          <circle cx={marker(x)} cy={marker(bar.y)} r={marker(bar.radius*light.haloScale*1.32)} fill="url(#scene-touchdown-white)"/>
-          <ellipse cx={marker(x)} cy={marker(bar.y)} rx={marker(bar.radius*1.18)} ry={marker(bar.radius*.93)} fill="#fffbea"/>
+          <circle cx={marker(x)} cy={marker(bar.y)} r={marker(bar.radius*light.haloScale*1.32*profile.lampHaloScale)} fill="url(#scene-touchdown-white)"/>
+          <ellipse cx={marker(x)} cy={marker(bar.y)} rx={marker(bar.radius*1.18*profile.lampCoreScale)} ry={marker(bar.radius*.93*profile.lampCoreScale)} fill="#fffbea"/>
         </g>)}
       </g>;
     })}

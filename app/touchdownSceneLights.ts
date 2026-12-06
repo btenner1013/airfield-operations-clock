@@ -21,7 +21,7 @@ export function touchdownSceneBars(scene?:string){
   }).flat();
 }
 export function touchdownSceneAppearance(receding:number,range:number,wet:boolean,fog:boolean,snow:boolean){
-  const transmission=wet||fog||snow?Math.exp(-(220+1800*receding)/range):1;
+  const transmission=wet||fog||snow||range<12000?Math.exp(-(220+1800*receding)/range):1;
   return {opacity:(1-.60*receding)*transmission,haloScale:fog?3.45:wet||snow?2.75:1.95};
 }
 

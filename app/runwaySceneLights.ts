@@ -76,14 +76,20 @@ export function runwayLampProfile(w:Weather){
   const weather=!!w.observedWeather||wet||snow||fog;
   const nightOn=w.nightActive??night>=.16;
   if(!nightOn&&!restricted&&!weather)return null;
-  const vis=w.vis!==null&&Number.isFinite(w.vis)&&w.vis>0?w.vis:null;
+  const vis=w.vis!==null&&Number.isFinite(w.vis)&&w.vis>=0?w.vis:null;
   const severity=w.intensity==="heavy"?.72:w.intensity==="light"?1.18:1;
-  const range=fog?Math.max(490,Math.min(5100,(vis??.5)*5280*.9)):
+  const weatherRange=fog?Math.max(490,Math.min(5100,(vis??.5)*5280*.9)):
     snow?Math.max(1000,Math.min(6300,(vis??2)*5280*.55))*severity:
     wet?Math.max(1600,Math.min(8000,(vis??3)*5280*.55))*severity:
     restricted&&vis!==null&&vis<=5?Math.max(2200,Math.min(10000,vis*3600)):12000;
+  // Preserve the near field while shortening the throw as prevailing visibility drops,
+  // even when a lower visibility is reported without an explicit weather code.
+  const range=vis===null?weatherRange:Math.min(weatherRange,Math.max(420,vis*5280*.95));
+  // Brighter-looking optical core and spill for the artwork, not an actual HIRL step.
+  const lampCoreScale=wet||snow||fog?1.34:1.24;
+  const lampHaloScale=fog?1.65:wet||snow?1.53:1.40;
   // This is an illustrative exposure setting, not the real HIRL intensity step.
-  return {range,wet,fog,snow,clearDistance:(vis??0)>5, mode:fog?"fog":snow?"snow":wet?"rain":restricted?"non-vfr":weather?"weather":"night",
+  return {range,wet,fog,snow,lampCoreScale,lampHaloScale,clearDistance:(vis??0)>5, mode:fog?"fog":snow?"snow":wet?"rain":restricted?"non-vfr":weather?"weather":"night",
     strength:restricted?1.18:weather?1.04:.78+night*.18,
     bloom:fog?2.6:snow?2.05:wet?1.8:restricted?1.8:1.35};
 }

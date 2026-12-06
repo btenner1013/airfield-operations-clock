@@ -161,3 +161,18 @@ test('night glow only enhances unique registered light pixels on matching night 
  }
  assert.equal(nightRunwayArtworkLights().length,0);
 });
+
+test('observed visibility shortens reach without canceling stronger foreground lamp optics',async()=>{
+ const {touchdownSceneAppearance}=await import('../app/touchdownSceneLights.ts');
+ const base={night:1,nightActive:true,category:'IFR',foggy:false,wet:false,snow:false,intensity:'moderate'};
+ const clear=runwayLampProfile({...base,vis:10}), low=runwayLampProfile({...base,vis:.25});
+ assert.ok(low.range<clear.range);
+ assert.ok(low.lampCoreScale>1&&low.lampHaloScale>1);
+ const near=touchdownSceneAppearance(0,low.range,false,false,false);
+ const far=touchdownSceneAppearance(.9,low.range,false,false,false);
+ assert.ok(near.opacity>.70&&far.opacity<near.opacity*.25);
+ const rain=runwayLampProfile({...base,wet:true,intensity:'heavy',vis:1.75});
+ assert.ok(rain.lampHaloScale>clear.lampHaloScale);
+ assert.ok(rain.range<clear.range);
+ assert.ok(runwayLampProfile({...base,vis:0}).range<low.range);
+})
