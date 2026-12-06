@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { runwayArt, runwayArtCrop, runwayLampProfile } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
-import {touchdownSceneAppearance,touchdownSceneBars} from "./touchdownSceneLights";
+import {foregroundTouchdownBars,rainDayEdgeLamps,touchdownSceneAppearance,touchdownSceneBars} from "./touchdownSceneLights";
 import {obstructionAnchor, obstructionAppearance, obstructionPoles} from "./obstructionSceneLights";
 
 const marker=(n:number)=>Number(n.toFixed(3));
@@ -50,10 +50,17 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
         <circle cx={anchor.x} cy={anchor.y} r={marker(light.core*.42)} fill="#ffd4c5"/></>}
       </g>;
     })}
-    {touchdownSceneBars(props.poleScene).map(bar=>{
+    {props.poleScene==="rain-day"&&rainDayEdgeLamps().map((lamp,i)=>{
+      const opacity=.78*Math.exp(-(180+2200*lamp.receding)/profile.range);
+      return <g key={"rain-day-edge-"+i} data-rain-day-edge={i} opacity={marker(opacity)}>
+        <circle cx={marker(lamp.x)} cy={marker(lamp.y)} r={marker(lamp.radius*2.6)} fill="url(#scene-touchdown-white)"/>
+        <ellipse cx={marker(lamp.x)} cy={marker(lamp.y)} rx={marker(lamp.radius)} ry={marker(lamp.radius*.78)} fill="#fffbea"/>
+      </g>;
+    })}
+    {[...foregroundTouchdownBars(props.poleScene),...touchdownSceneBars(props.poleScene)].map(bar=>{
       const light=touchdownSceneAppearance(bar.receding,profile.range,profile.wet,profile.fog,profile.snow);
       if(light.opacity<.025)return null;
-      return <g key={`tdz-${bar.side}-${bar.i}`} data-scene-tdz={bar.i+1} data-tdz-side={bar.side} opacity={marker(light.opacity)}>
+      return <g key={`tdz-${bar.side}-${bar.i}`} data-scene-tdz={bar.i+1} data-tdz-side={bar.side} data-tdz-foreground={bar.i<0?bar.i:undefined} opacity={marker(light.opacity)}>
         {bar.bulbs.map((x,i)=><g key={i}>
           <circle cx={marker(x)} cy={marker(bar.y)} r={marker(bar.radius*light.haloScale)} fill="url(#scene-touchdown-white)"/>
           <ellipse cx={marker(x)} cy={marker(bar.y)} rx={marker(bar.radius)} ry={marker(bar.radius*.77)} fill="#fffbea"/>

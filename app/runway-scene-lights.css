@@ -10,3 +10,18 @@
    own distance-based scatter stands in front of that veil, still below the UI.
    Otherwise rain and snow particles continue to pass in front of the lights. */
 .runway-scene-lights[data-runway-lighting="fog"] { z-index:3; }
+/* Drop the closest whole pair first on unusually narrow crops, instead of
+   showing a truncated bar on only one side. The wallpaper crop stays fixed. */
+@media (max-aspect-ratio: 1/2){
+  .runway-scene-lights [data-tdz-foreground="-3"] { display:none; }
+}
+@media (max-aspect-ratio: 2/5){
+  .runway-scene-lights [data-tdz-foreground="-2"] { display:none; }
+}
+@media (max-width:520px){
+  .runway-scene-lights [data-tdz-foreground="-3"],
+  .runway-scene-lights [data-tdz-foreground="-2"] { display:none; }
+}
+@media (max-width:360px){
+  .runway-scene-lights [data-tdz-foreground] { display:none; }
+}

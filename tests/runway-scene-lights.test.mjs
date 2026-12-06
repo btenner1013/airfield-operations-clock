@@ -134,3 +134,14 @@ test('new touchdown-only layout is paired, anchored to clear-night artwork, and 
  assert.ok(touchdownSceneAppearance(.9,650,false,true,false).opacity<touchdownSceneAppearance(.1,650,false,true,false).opacity);
  assert.equal(touchdownSceneAppearance(0,12000,false,false,false).opacity,1);
 });
+
+test('foreground rows add five lights per side ahead of the nearest registered paint',async()=>{
+ const {foregroundTouchdownBars,touchdownSceneBars,rainDayEdgeLamps}=await import('../app/touchdownSceneLights.ts');
+ const foreground=foregroundTouchdownBars('rain-day'), existing=touchdownSceneBars('rain-day');
+ assert.equal(foreground.length,6);
+ assert.ok(foreground.every(l=>l.y>existing[0].y&&l.bulbs.length===5));
+ assert.deepEqual(foreground.filter(b=>b.side===1).map(b=>b.y),[607,597,583]);
+ const edge=rainDayEdgeLamps();
+ assert.equal(edge.length,28);
+ assert.ok(edge.every((l,i)=>l.y===edge[i^(1)].y&&Math.abs(l.x+edge[i^1].x-1678)<.001));
+});

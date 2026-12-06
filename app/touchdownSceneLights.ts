@@ -24,3 +24,27 @@ export function touchdownSceneAppearance(receding:number,range:number,wet:boolea
   const transmission=wet||fog||snow?Math.exp(-(220+1800*receding)/range):1;
   return {opacity:(1-.60*receding)*transmission,haloScale:fog?3.45:wet||snow?2.75:1.95};
 }
+
+// Extend toward the camera without shifting the rows already registered to the paint.
+export function foregroundTouchdownBars(scene?:string){
+  const shift=scene?paintShift[scene]??0:0;
+  return [607,597,583].flatMap((y,index)=>{
+    const z=y-578.5, scale=(y-535)/(578.5-535);
+    const radius=1.44*Math.sqrt(scale), spread=7.2*scale;
+    return ([1,2] as const).map(side=>{
+      const x=side===1?708.5-3.30*z:970+3.36*z;
+      return {i:-3+index,side,x,y:y+shift,radius,receding:0,bulbs:[-2,-1,0,1,2].map(n=>x+n*spread)};
+    });
+  });
+}
+
+// Only the wet daylight plate needs a new edge row here: the clear-night
+// artwork already contains its own edge lights. Trace the outer runway
+// boundaries on the existing plate rather than the adjacent taxiway lines.
+export function rainDayEdgeLamps(){
+  const stations=[656,625,602,586,574,565,559,554,550,547,545,543,541,539];
+  return stations.flatMap((y,i)=>[-1,1].map(side=>{
+    const depth=y-535, x=839+side*5.55*depth;
+    return {x,y:y+.65,radius:Math.min(1.9,.62+.013*depth),receding:i/(stations.length-1)};
+  }).filter(l=>l.x>0&&l.x<1672));
+}
