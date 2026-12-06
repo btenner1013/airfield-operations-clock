@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { runwayArt, runwayArtCrop, runwayLampProfile } from "./runwaySceneLights";
+import { daytimeCenterlineLamps, runwayArt, runwayArtCrop, runwayLampProfile } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
 import {daytimeEdgeLamps,foregroundTouchdownBars,showsDaytimeEdgeLights,touchdownSceneAppearance,touchdownSceneBars} from "./touchdownSceneLights";
 import {nightRunwayArtworkLights} from "./nightRunwayArtworkLights";
@@ -71,9 +71,25 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       const receding=1-Math.min(1,Math.max(0,(y-535)/115));
       const opacity=(profile.fog||profile.snow||profile.wet ? .78 : .88)
         *Math.exp(-(100+850*receding)/profile.range);
-      return <circle key={`baked-${i}`} data-baked-runway-glow="" cx={x} cy={y}
+      const centerline=Math.abs(x-(props.poleScene==="fog-night"?832:840))<8;
+      return <g key={`baked-${i}`} data-baked-centerline={centerline?"":undefined}><circle data-baked-runway-glow="" cx={x} cy={y}
         r={marker(radius*(profile.fog?4.6:3.85)*profile.lampHaloScale)} opacity={marker(opacity)}
-        fill={`url(#${tint==="r"?"scene-pole-red":tint==="a"?"scene-runway-baked-warm":"scene-touchdown-white"})`}/>;
+        fill={`url(#${tint==="r"?"scene-pole-red":tint==="a"?"scene-runway-baked-warm":"scene-touchdown-white"})`}/>
+        {centerline&&<ellipse cx={x} cy={y} rx={marker(Math.min(radius*1.07,2.3))} ry={marker(Math.min(radius*.9,1.9))}
+          opacity={marker(opacity)} fill={tint==="r"?"#ff5d51":tint==="a"?"#fff0d0":"#fffbea"}/>}
+      </g>;
+    })}
+    {showsDaytimeEdgeLights(props.poleScene)&&daytimeCenterlineLamps(props.poleScene).map((lamp,i)=>{
+      const opacity=Math.exp(-(65+.62*lamp.distance)/profile.range);
+      if(opacity<.035)return null;
+      const red=lamp.color==="red";
+      const radius=lamp.radius*profile.lampCoreScale;
+      return <g key={`center-${i}`} data-scene-centerline={lamp.color} opacity={marker(opacity)}>
+        <circle cx={marker(lamp.x)} cy={marker(lamp.y)} r={marker(lamp.radius*1.92*profile.lampHaloScale)}
+          fill={red?"url(#scene-pole-red)":"url(#scene-touchdown-white)"}/>
+        <ellipse cx={marker(lamp.x)} cy={marker(lamp.y)} rx={marker(radius)} ry={marker(radius*.71)}
+          fill={red?"#ff5147":"#fffbea"}/>
+      </g>;
     })}
     {showsDaytimeEdgeLights(props.poleScene)&&daytimeEdgeLamps().map((lamp,i)=>{
       const opacity=(profile.wet||profile.fog||profile.snow ? .84 : 1)*Math.exp(-(140+1800*lamp.receding)/profile.range);

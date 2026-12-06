@@ -107,3 +107,21 @@ const screenLamps=runwayPattern(modelRunwayFt,true,true).filter(l=>{
 });
 export {screenLamps};
 
+
+// Keep the in-pavement lights on the artwork's center stripe as it converges.
+// Where projected fixtures overlap, draw only resolved points instead of a line.
+const centerlineArt = screenLamps.filter(lamp => lamp.kind === "center");
+export function daytimeCenterlineLamps(scene?: string) {
+  const shift = scene === "thunderstorm-day" ? 2 : 0;
+  let previousY = Infinity;
+  return centerlineArt.flatMap(lamp => {
+    const { y } = runwayLampPosition(lamp);
+    const drawY = y + shift;
+    if (previousY - drawY < 3.1 && lamp.color !== "red") return [];
+    if (previousY - drawY < 2.45) return [];
+    previousY = drawY;
+    const x = 839 + Math.max(0, y - 535) * .019;
+    const radius = Math.min(1.72, .55 + Math.max(0,y-535) * .0075);
+    return [{ x, y: drawY, radius, distance: lamp.distance, color: lamp.color }];
+  });
+}

@@ -98,8 +98,13 @@ function PhenomenonGlyph({ family, night }: { family: WeatherIconFamily; night: 
   return <><Cloud />{family === "freezing-rain" || family === "freezing-drizzle" ? <><Drops freezing drizzle={family === "freezing-drizzle"} /><Snowflake x={80} y={65} size={11} /><path data-part="ice-glaze" d="M23 78h66" stroke="#a9e7fa" strokeWidth="3" strokeLinecap="round" /></> : family === "rain-snow" ? <><g data-part="rain" fill="#33a7e2"><path d="M34 53c-2 6-8 10-8 15a5 5 0 0 0 10 0c0-5-2-11-2-15Z" /></g><Snowflake x={66} y={63} /><Snowflake x={84} y={74} size={6} /></> : family === "drizzle" ? <Drops drizzle /> : family === "unknown-precipitation" ? <g data-part="unknown-precipitation" fill="none" stroke="#bacbd4" strokeWidth="3.8" strokeLinecap="round"><path d="M49 59c0-9 14-9 14-1 0 5-7 5-7 10" /><circle cx="56" cy="76" r="2" fill="#bacbd4" stroke="none" /></g> : <g data-part={family} fill="#cce9f5" stroke="#8db8cd" strokeWidth="1.5">{[32, 54, 76].map((x, i) => family === "ice-pellets" ? <path key={x} d={`m${x} ${55 + i % 2 * 9} 5 6-5 6-5-6Z`} /> : family === "snow-grains" ? <rect key={x} x={x - 2.5} y={58 + i % 2 * 10} width="5" height="5" rx=".5" /> : <circle key={x} cx={x} cy={61 + i % 2 * 11} r={family === "hail" ? 6 : 3.5} />)}</g>}</>;
 }
 
-export default function WeatherIcon({ condition, night = false, codes }: { condition: Theme; night?: boolean; codes?: readonly string[] }) {
-  const family = resolveWeatherIconFamily(condition, codes);
+export default function WeatherIcon({ condition, night = false, codes, forecastShowerCloud = false }: {
+  condition: Theme; night?: boolean; codes?: readonly string[]; forecastShowerCloud?: boolean;
+}) {
+  const observedFamily = resolveWeatherIconFamily(condition, codes);
+  // A Future WX pictogram, not an assertion about the precipitation type or its location.
+  const family = forecastShowerCloud && observedFamily === "unknown-precipitation"
+    && codes?.some(code => typeof code === "string" && code.trim().toUpperCase() === "VCSH") ? "rain" : observedFamily;
   if(family==="fog" || family==="freezing-fog") {
     const mist=family==="fog" && Array.isArray(codes) && codes.some(c=>c.trim().toUpperCase()==="BR")
       && !codes.some(c=>parseCode(c)?.phenomena.includes("FG"));

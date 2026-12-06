@@ -139,3 +139,12 @@ test("missing or malformed cached icon metadata cannot crash presentation", () =
     assert.doesNotThrow(() => renderToStaticMarkup(React.createElement(WeatherIcon, {condition:"neutral", codes})));
   }
 });
+
+test('the Future WX option draws a rain cloud for VCSH without changing the current icon', () => {
+  const future = (codes) => renderToStaticMarkup(React.createElement(WeatherIcon, {condition:"overcast",codes,forecastShowerCloud:true}));
+  assert.match(future(["VCSH"]), /data-family="rain"/);
+  assert.match(render(["VCSH"]), /data-family="unknown-precipitation"/);
+  assert.match(future(["UP"]), /data-family="unknown-precipitation"/);
+  assert.match(future(["VCSH","VCTS"]), /data-family="thunderstorm"/);
+  assert.match(future(["VCSH","SHSN"]), /data-family="snow"/);
+})

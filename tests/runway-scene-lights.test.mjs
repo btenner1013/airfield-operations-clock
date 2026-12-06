@@ -176,3 +176,15 @@ test('observed visibility shortens reach without canceling stronger foreground l
  assert.ok(rain.range<clear.range);
  assert.ok(runwayLampProfile({...base,vis:0}).range<low.range);
 })
+
+test('projected centerline follows the artwork and retains white and far-end red fixtures', async()=>{
+ const {daytimeCenterlineLamps}=await import('../app/runwaySceneLights.ts');
+ for(const scene of ['clear-day','overcast-day','rain-day','thunderstorm-day','fog-day']){
+  const lights=daytimeCenterlineLamps(scene)
+  assert.ok(lights.length>35);
+  assert.equal(lights[0].color,'white');
+  assert.ok(lights.some(l=>l.color==='red'));
+  assert.ok(lights.every((l,i)=>l.x>=839&&l.x<847&&l.y>=539&&l.y<=941&&(!i||lights[i-1].y-l.y>=1.35)));
+  assert.ok(lights.every(l=>l.distance<7000?l.color==='white':l.distance<9000||l.color==='red'));
+ }
+});

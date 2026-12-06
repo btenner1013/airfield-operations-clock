@@ -40,7 +40,7 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
       {rows.map(r=>{const estimate=temperatureAt(r), parts=detailParts(r);return <Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-board-hazard={r.boardTop||undefined}>
         {forecastStamp(r)}
         <span className="future-wx-icon" aria-hidden="true">
-          {r.windIcon?<span className="future-wx-wind">💨</span>:<WeatherIcon condition={r.theme} codes={r.codes} night={nightAt(new Date(r.start).toISOString())}/>}
+          {r.windIcon?<span className="future-wx-wind">💨</span>:<WeatherIcon forecastShowerCloud condition={r.theme} codes={r.codes} night={nightAt(new Date(r.start).toISOString())}/>}
         </span>
         <div className="future-wx-copy">
           <strong className="future-wx-event-name" title={r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?r.label:undefined}>{r.probability!==undefined?colorFlightCategory(r.label.replace(/^PSBL /,"")) :r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?"VICINITY TSTMS + LIGHT SHOWERS":colorFlightCategory(r.label)}</strong>
@@ -61,12 +61,12 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
         </strong>
         {r.tempo?.map(t=><div className="future-wx-tempo" key={t.id}>
           {forecastStamp(t)}
-          <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={t.theme} codes={t.codes}/></span>
+          <span className="future-wx-icon" aria-hidden="true"><WeatherIcon forecastShowerCloud condition={t.theme} codes={t.codes}/></span>
           <span className="future-wx-detail"><b>{t.label}</b>{t.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={t.windSignificant}>{t.windLabel}</span></>}{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
         </div>)}
         {r.chances?.map(chance=><div className="future-wx-tempo future-wx-chance" key={chance.id}>
           {forecastStamp(chance)}
-          <span className="future-wx-icon" aria-hidden="true"><WeatherIcon condition={chance.theme} codes={chance.codes}/></span>
+          <span className="future-wx-icon" aria-hidden="true"><WeatherIcon forecastShowerCloud condition={chance.theme} codes={chance.codes}/></span>
           <span className="future-wx-detail"><b>{chance.label.replace(/^PSBL /,"")}</b>
             {chance.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
             {detailParts(chance).map((part,index)=>{
