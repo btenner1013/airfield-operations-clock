@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { edgeDistanceContrast, runwayArt, runwayArtCrop, runwayLampPosition, runwayLampProfile, screenLamps, type LampColor } from "./runwaySceneLights";
+import { edgeDistanceContrast, photoAmberEdgeShift, runwayArt, runwayArtCrop, runwayLampPosition, runwayLampProfile, screenLamps, type LampColor } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
 import {obstructionAnchor, obstructionAppearance, obstructionPoles} from "./obstructionSceneLights";
 
@@ -73,7 +73,8 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       const fogGlow=profile.fog&&foreground>.12;
       const [color]=colors[l.color];
       const x=marker(p.x),y=marker(p.y);
-      return <g key={i} opacity={marker(attenuation)} data-lamp={l.kind} data-color={l.color} style={l.kind==="edge"&&l.color==="white"?{"--scene-lamp-opacity":marker(attenuation)} as CSSProperties:undefined} data-far-edge={farEdge>0?marker(farEdge):undefined}>
+      const amberShift=l.kind==="edge"&&l.color==="amber"?photoAmberEdgeShift(props.poleScene,x,y)*(props.photoEdgeWeight??0):0;
+      return <g key={i} opacity={marker(attenuation)} data-lamp={l.kind} data-color={l.color} style={l.kind==="edge"?{"--scene-lamp-opacity":marker(attenuation),"--scene-amber-offset":marker(amberShift)+"px"} as CSSProperties:undefined} data-far-edge={farEdge>0?marker(farEdge):undefined}>
         {profile.wet&&l.kind!=="tdz"&&l.color==="white"&&l.distance<2600&&<ellipse cx={x} cy={marker(y+size*3)}
           rx={marker(size*.8)} ry={marker(size*4)} fill="url(#scene-lamp-wet)"/>}
         {l.kind==="edge"&&foreground>.20&&<ellipse cx={x} cy={marker(y+brightSize*.7)}

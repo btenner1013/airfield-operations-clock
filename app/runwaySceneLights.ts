@@ -100,3 +100,20 @@ const screenLamps=runwayPattern(modelRunwayFt,true,true).filter(l=>{
   return l.kind!=="threshold"&&within(x,-12,1684)&&within(y,535,953);
 });
 export {screenLamps};
+
+// Edge-light centerlines measured from the night artwork near the far end.
+// Coordinates are in the source image, so zoom and crop do not move the overlay
+// independently of the wallpaper. Fog/thunderstorm artwork has no clean rail.
+const photoAmberRail:Record<string,readonly [number,number,number]> = {
+  "clear-night":[535,534,.246],
+  "partly-cloudy-night":[538,539,.247],
+  "overcast-night":[541,541,.235],
+  "rain-night":[536,536,.231],
+  "snow-night":[516,517,.213],
+};
+export function photoAmberEdgeShift(scene:string|undefined,x:number,y:number){
+  const rail=scene?photoAmberRail[scene]:undefined;
+  if(!rail)return 0;
+  const dx=x-runwayArt.vanishingX;
+  return rail[dx<0?0:1]+(Math.abs(dx)-22)*rail[2]-y;
+}

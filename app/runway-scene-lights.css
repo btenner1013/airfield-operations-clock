@@ -19,3 +19,9 @@
     opacity:calc(var(--scene-lamp-opacity, 1) * var(--scene-photo-edge-gain, 1));
   }
 }
+
+@media (max-width: 600px) and (orientation: portrait) {
+  .runway-scene-lights [data-lamp="edge"][data-color="amber"] {
+    transform:translateY(var(--scene-amber-offset, 0px));
+  }
+}
