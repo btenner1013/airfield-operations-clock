@@ -30,9 +30,9 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
     aria-hidden="true" focusable="false" data-runway-lighting={profile.mode}>
     <defs>
       <radialGradient id="scene-pole-red">
-        <stop offset="0" stopColor="#ff8980" stopOpacity="1"/>
-        <stop offset=".22" stopColor="#ff3c54" stopOpacity=".96"/>
-        <stop offset=".53" stopColor="#ff123b" stopOpacity=".51"/>
+        <stop offset="0" stopColor="#ffe5c9" stopOpacity="1"/>
+        <stop offset=".22" stopColor="#ff514b" stopOpacity=".92"/>
+        <stop offset=".53" stopColor="#ff2042" stopOpacity=".44"/>
         <stop offset="1" stopColor="#ff0c31" stopOpacity="0"/>
       </radialGradient>
       <radialGradient id="scene-touchdown-white">
@@ -47,8 +47,10 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       const anchor=obstructionAnchor(i,props.poleScene);
       return <g key={"pole"+i} data-scene-pole={i+1} opacity={marker(light.opacity)}>
         <circle cx={anchor.x} cy={anchor.y} r={marker(light.halo)} fill="url(#scene-pole-red)"/>
-        {!anchor.baked&&<><circle cx={anchor.x} cy={anchor.y} r={marker(light.core)} fill="#ff1646"/>
-        <circle cx={anchor.x} cy={anchor.y} r={marker(light.core*.48)} fill="#ffd4c5"/></>}
+        {/* Baked bulbs use their registered center too: brighten the
+            existing bulb, never draw a second point beside it. */}
+        <circle data-pole-bulb-rim="" cx={anchor.x} cy={anchor.y} r={marker(light.core*.91)} fill="#ff6556"/>
+        <circle data-pole-bulb-core="" cx={anchor.x} cy={anchor.y} r={marker(light.core*.69)} fill="#fff5df"/>
       </g>;
     })}
     {showsDaytimeEdgeLights(props.poleScene)&&daytimeEdgeLamps().map((lamp,i)=>{
