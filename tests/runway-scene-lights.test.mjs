@@ -123,7 +123,12 @@ test('new touchdown-only layout is paired, anchored to clear-night artwork, and 
  const b=touchdownSceneBars('clear-night');
  assert.equal(b.length,20);
  assert.deepEqual(b.slice(0,2).map(l=>[l.x,l.y]),[[708.5,578.5],[970,578.5]]);
- assert.ok(b.every(l=>l.bulbs.length===3&&l.bulbs[1]===l.x));
+ assert.ok(b.every(l=>l.bulbs.length===5&&l.bulbs[2]===l.x));
+ assert.equal(b.reduce((n,l)=>n+l.bulbs.length,0),100);
+ assert.deepEqual(b.slice(12,14).map(l=>[l.x,l.y]),[[786,555],[891,555]]);
+ assert.deepEqual(b.slice(-2).map(l=>[l.x,l.y]),[[812,545.5],[863,545.5]]);
+ assert.ok(b.every(l=>l.bulbs[1]-l.bulbs[0]>2*l.radius));
+ assert.ok(b.filter(l=>l.side===1).every((l,i)=>l.y===b[i*2+1].y&&l.bulbs[4]<b[i*2+1].bulbs[0]));
  assert.ok(b.slice(2).every((l,i)=>l.y<b[i].y&&l.radius<b[i].radius));
  assert.equal(touchdownSceneBars('snow-night')[0].y,561);
  assert.ok(touchdownSceneAppearance(.9,650,false,true,false).opacity<touchdownSceneAppearance(.1,650,false,true,false).opacity);
