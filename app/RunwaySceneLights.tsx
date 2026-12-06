@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { runwayArt, runwayArtCrop, runwayLampProfile } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
-import {foregroundTouchdownBars,rainDayEdgeLamps,touchdownSceneAppearance,touchdownSceneBars} from "./touchdownSceneLights";
+import {daytimeEdgeLamps,foregroundTouchdownBars,showsDaytimeEdgeLights,touchdownSceneAppearance,touchdownSceneBars} from "./touchdownSceneLights";
 import {obstructionAnchor, obstructionAppearance, obstructionPoles} from "./obstructionSceneLights";
 
 const marker=(n:number)=>Number(n.toFixed(3));
@@ -30,8 +30,9 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
     aria-hidden="true" focusable="false" data-runway-lighting={profile.mode}>
     <defs>
       <radialGradient id="scene-pole-red">
-        <stop offset="0" stopColor="#ff605e" stopOpacity=".92"/>
-        <stop offset=".32" stopColor="#ff173d" stopOpacity=".65"/>
+        <stop offset="0" stopColor="#ff8980" stopOpacity="1"/>
+        <stop offset=".22" stopColor="#ff3c54" stopOpacity=".96"/>
+        <stop offset=".53" stopColor="#ff123b" stopOpacity=".51"/>
         <stop offset="1" stopColor="#ff0c31" stopOpacity="0"/>
       </radialGradient>
       <radialGradient id="scene-touchdown-white">
@@ -47,13 +48,13 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
       return <g key={"pole"+i} data-scene-pole={i+1} opacity={marker(light.opacity)}>
         <circle cx={anchor.x} cy={anchor.y} r={marker(light.halo)} fill="url(#scene-pole-red)"/>
         {!anchor.baked&&<><circle cx={anchor.x} cy={anchor.y} r={marker(light.core)} fill="#ff1646"/>
-        <circle cx={anchor.x} cy={anchor.y} r={marker(light.core*.42)} fill="#ffd4c5"/></>}
+        <circle cx={anchor.x} cy={anchor.y} r={marker(light.core*.48)} fill="#ffd4c5"/></>}
       </g>;
     })}
-    {props.poleScene==="rain-day"&&rainDayEdgeLamps().map((lamp,i)=>{
-      const opacity=.78*Math.exp(-(180+2200*lamp.receding)/profile.range);
-      return <g key={"rain-day-edge-"+i} data-rain-day-edge={i} opacity={marker(opacity)}>
-        <circle cx={marker(lamp.x)} cy={marker(lamp.y)} r={marker(lamp.radius*2.6)} fill="url(#scene-touchdown-white)"/>
+    {showsDaytimeEdgeLights(props.poleScene)&&daytimeEdgeLamps().map((lamp,i)=>{
+      const opacity=(profile.wet||profile.fog||profile.snow ? .84 : 1)*Math.exp(-(140+1800*lamp.receding)/profile.range);
+      return <g key={"daytime-edge-"+i} data-daytime-edge={i} opacity={marker(opacity)}>
+        <circle cx={marker(lamp.x)} cy={marker(lamp.y)} r={marker(lamp.radius*(profile.fog?3.25:2.75))} fill="url(#scene-touchdown-white)"/>
         <ellipse cx={marker(lamp.x)} cy={marker(lamp.y)} rx={marker(lamp.radius)} ry={marker(lamp.radius*.78)} fill="#fffbea"/>
       </g>;
     })}

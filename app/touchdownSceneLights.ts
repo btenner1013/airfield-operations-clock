@@ -38,10 +38,14 @@ export function foregroundTouchdownBars(scene?:string){
   });
 }
 
-// Only the wet daylight plate needs a new edge row here: the clear-night
-// artwork already contains its own edge lights. Trace the outer runway
-// boundaries on the existing plate rather than the adjacent taxiway lines.
-export function rainDayEdgeLamps(){
+// The scene profile gates weather/night activation before this point.
+// Use the aligned synthetic edge row on daylight plates only. The night
+// artwork already contains edge fixtures; don't draw a duplicate row.
+export function showsDaytimeEdgeLights(scene?:string){
+  return !!scene&&(scene.endsWith("-day")||scene==="sunrise"||scene==="sunset");
+}
+
+export function daytimeEdgeLamps(){
   const stations=[656,625,602,586,574,565,559,554,550,547,545,543,541,539];
   return stations.flatMap((y,i)=>[-1,1].map(side=>{
     const depth=y-535, x=839+side*5.55*depth;

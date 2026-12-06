@@ -14,10 +14,10 @@ export function obstructionAppearance(p:Pole,view:View){
   const darkness=Math.max(0,Math.min(1,view.darkness));
   const transmission=Math.exp(-p.d/view.range);
   const haze=view.fog?1.45:view.wet||view.snow?1.16:1;
-  const opacity=transmission*(.56+.42*darkness);
+  const opacity=transmission*(.91+.09*darkness);
   if(opacity<.037)return null;
-  const core=.84+1.32*Math.exp(-p.d/1750);
-  return {opacity,core,halo:core*(2.7+darkness*.65)*haze};
+  const core=1.08+1.57*Math.exp(-p.d/1750);
+  return {opacity,core,halo:core*(3.8+darkness*.65)*haze};
 }
 
 // Some night plates already have baked red bulbs; strengthen those exact

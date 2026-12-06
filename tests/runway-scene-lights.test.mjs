@@ -115,7 +115,9 @@ test('obstruction markers keep artwork anchors and fade by distance, darkness an
  const fogNear=obstructionAppearance(sorted[0],fog);
  assert.ok(fogNear.opacity<near.opacity&&fogNear.halo>near.halo);
  assert.equal(obstructionAppearance(sorted.at(-1),fog),null);
- assert.ok(obstructionAppearance(sorted[0],{...night,darkness:0}).opacity<near.opacity);
+ const day=obstructionAppearance(sorted[0],{...night,darkness:0});
+ assert.ok(day.opacity<near.opacity);
+ assert.ok(day.opacity>.7&&day.halo>day.core*3);
 });
 
 test('new touchdown-only layout is paired, anchored to clear-night artwork, and discrete', async()=>{
@@ -136,12 +138,14 @@ test('new touchdown-only layout is paired, anchored to clear-night artwork, and 
 });
 
 test('foreground rows add five lights per side ahead of the nearest registered paint',async()=>{
- const {foregroundTouchdownBars,touchdownSceneBars,rainDayEdgeLamps}=await import('../app/touchdownSceneLights.ts');
+ const {foregroundTouchdownBars,touchdownSceneBars,daytimeEdgeLamps,showsDaytimeEdgeLights}=await import('../app/touchdownSceneLights.ts');
  const foreground=foregroundTouchdownBars('rain-day'), existing=touchdownSceneBars('rain-day');
  assert.equal(foreground.length,6);
  assert.ok(foreground.every(l=>l.y>existing[0].y&&l.bulbs.length===5));
  assert.deepEqual(foreground.filter(b=>b.side===1).map(b=>b.y),[607,597,583]);
- const edge=rainDayEdgeLamps();
+ for(const scene of ['clear-day','overcast-day','rain-day','snow-day','fog-day','sunrise','sunset'])assert.equal(showsDaytimeEdgeLights(scene),true);
+ for(const scene of ['clear-night','overcast-night','rain-night','fog-night',undefined])assert.equal(showsDaytimeEdgeLights(scene),false);
+ const edge=daytimeEdgeLamps();
  assert.equal(edge.length,28);
  assert.ok(edge.every((l,i)=>l.y===edge[i^(1)].y&&Math.abs(l.x+edge[i^1].x-1678)<.001));
 });
