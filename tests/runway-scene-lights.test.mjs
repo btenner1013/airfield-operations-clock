@@ -117,3 +117,15 @@ test('obstruction markers keep artwork anchors and fade by distance, darkness an
  assert.equal(obstructionAppearance(sorted.at(-1),fog),null);
  assert.ok(obstructionAppearance(sorted[0],{...night,darkness:0}).opacity<near.opacity);
 });
+
+test('new touchdown-only layout is paired, anchored to clear-night artwork, and discrete', async()=>{
+ const {touchdownSceneBars,touchdownSceneAppearance}=await import('../app/touchdownSceneLights.ts');
+ const b=touchdownSceneBars('clear-night');
+ assert.equal(b.length,20);
+ assert.deepEqual(b.slice(0,2).map(l=>[l.x,l.y]),[[708.5,578.5],[970,578.5]]);
+ assert.ok(b.every(l=>l.bulbs.length===3&&l.bulbs[1]===l.x));
+ assert.ok(b.slice(2).every((l,i)=>l.y<b[i].y&&l.radius<b[i].radius));
+ assert.equal(touchdownSceneBars('snow-night')[0].y,561);
+ assert.ok(touchdownSceneAppearance(.9,650,false,true,false).opacity<touchdownSceneAppearance(.1,650,false,true,false).opacity);
+ assert.equal(touchdownSceneAppearance(0,12000,false,false,false).opacity,1);
+});

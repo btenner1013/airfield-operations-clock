@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { runwayArt, runwayArtCrop, runwayLampProfile } from "./runwaySceneLights";
 import "./runway-scene-lights.css";
+import {touchdownSceneAppearance,touchdownSceneBars} from "./touchdownSceneLights";
 import {obstructionAnchor, obstructionAppearance, obstructionPoles} from "./obstructionSceneLights";
 
 const marker=(n:number)=>Number(n.toFixed(3));
@@ -33,6 +34,11 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
         <stop offset=".32" stopColor="#ff173d" stopOpacity=".65"/>
         <stop offset="1" stopColor="#ff0c31" stopOpacity="0"/>
       </radialGradient>
+      <radialGradient id="scene-touchdown-white">
+        <stop offset="0" stopColor="#fff7db" stopOpacity=".72"/>
+        <stop offset=".38" stopColor="#fff7db" stopOpacity=".36"/>
+        <stop offset="1" stopColor="#fff7db" stopOpacity="0"/>
+      </radialGradient>
     </defs>
     {obstructionPoles.map((pole,i)=>{
       const light=obstructionAppearance(pole,{...profile,darkness:props.night});
@@ -42,6 +48,16 @@ export default function RunwaySceneLights(props:Parameters<typeof runwayLampProf
         <circle cx={anchor.x} cy={anchor.y} r={marker(light.halo)} fill="url(#scene-pole-red)"/>
         {!anchor.baked&&<><circle cx={anchor.x} cy={anchor.y} r={marker(light.core)} fill="#ff1646"/>
         <circle cx={anchor.x} cy={anchor.y} r={marker(light.core*.42)} fill="#ffd4c5"/></>}
+      </g>;
+    })}
+    {touchdownSceneBars(props.poleScene).map(bar=>{
+      const light=touchdownSceneAppearance(bar.receding,profile.range,profile.wet,profile.fog,profile.snow);
+      if(light.opacity<.025)return null;
+      return <g key={`tdz-${bar.side}-${bar.i}`} data-scene-tdz={bar.i+1} data-tdz-side={bar.side} opacity={marker(light.opacity)}>
+        {bar.bulbs.map((x,i)=><g key={i}>
+          <circle cx={marker(x)} cy={marker(bar.y)} r={marker(bar.radius*light.haloScale)} fill="url(#scene-touchdown-white)"/>
+          <ellipse cx={marker(x)} cy={marker(bar.y)} rx={marker(bar.radius)} ry={marker(bar.radius*.77)} fill="#fffbea"/>
+        </g>)}
       </g>;
     })}
   </svg>;
