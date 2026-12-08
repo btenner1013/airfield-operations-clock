@@ -23,7 +23,8 @@ function forecastStamp(row:FutureWxEvent) {
   const title=[row.probability!==undefined?row.probability+"% chance":"",row.temporary?"Temporary conditions":""].filter(Boolean).join(" · ");
   return <span className="future-wx-stamp">
     {marker&&<b className="future-wx-qualifier" title={title}>{marker}</b>}
-    {row.stamp.split("–").map((part,index)=><span key={index}>{index?"–":""}{colorFlightCategory(part)}</span>)}
+    {(row.quietSummary?[row.stamp]:row.stamp.split("–")).map((part,index)=><span key={index}>{index?"–":""}{colorFlightCategory(part)}</span>)}
+    {row.stampNote&&<small className="future-wx-stamp-note">{row.stampNote}</small>}
   </span>;
 }
 
@@ -37,11 +38,11 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
       {retained&&<b className="future-wx-retained">LAST AVAILABLE</b>}
     </div>
     <div className="future-wx-list" data-density={lines>3?"compact":undefined}>
-      {rows.map(r=>{const estimate=temperatureAt(r), parts=detailParts(r);return <Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-board-hazard={r.boardTop||undefined}>
+      {rows.map(r=>{const estimate=temperatureAt(r), parts=detailParts(r);return <Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-quiet={r.quietSummary||undefined} data-board-hazard={r.boardTop||undefined}>
         {forecastStamp(r)}
-        <span className="future-wx-icon" aria-hidden="true">
+        {!r.quietSummary&&<span className="future-wx-icon" aria-hidden="true">
           {r.windIcon?<span className="future-wx-wind">💨</span>:<WeatherIcon forecastShowerCloud condition={r.theme} codes={r.codes} night={nightAt(new Date(r.start).toISOString())}/>}
-        </span>
+        </span>}
         <div className="future-wx-copy">
           <strong className="future-wx-event-name" title={r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?r.label:undefined}>{r.probability!==undefined?colorFlightCategory(r.label.replace(/^PSBL /,"")) :r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?"VICINITY TSTMS + LIGHT SHOWERS":colorFlightCategory(r.label)}</strong>
           {(r.windLabel||parts.length>0)&&<span className="future-wx-detail">
@@ -55,10 +56,10 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
             {r.label!=="LOW-LEVEL WIND SHEAR"&&<strong>WIND SHEAR: </strong>}<span>{r.shearLabel}</span>
           </span>}
         </div>
-        <strong className="future-wx-est-temperature" title={estimate===null?"Forecast temperature unavailable":"Estimated temperature at the start of this forecast window, or the current hour if already active"}
+        {(!r.quietSummary||estimate!==null)&&<strong className="future-wx-est-temperature" title={estimate===null?"Forecast temperature unavailable":"Estimated temperature at the start of this forecast window, or the current hour if already active"}
           aria-label={estimate===null?"Estimated temperature unavailable":`Estimated ${estimate} degrees Fahrenheit`}>
           {estimate===null?"—":<><small>~</small>{estimate}<small>°F</small></>}
-        </strong>
+        </strong>}
         {r.tempo?.map(t=><div className="future-wx-tempo" key={t.id}>
           {forecastStamp(t)}
           <span className="future-wx-icon" aria-hidden="true"><WeatherIcon forecastShowerCloud condition={t.theme} codes={t.codes}/></span>

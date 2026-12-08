@@ -6,7 +6,7 @@ import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } 
 export type FutureWxTone = "blue"|"amber"|"red"|"magenta"|"green"|"neutral";
 type RestrictiveCategory = "MVFR"|"IFR"|"LIFR";
 type ForecastMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory|"VFR"|"UNAVAILABLE" };
-export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; temporary?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; shearLabel?:string; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; } & {until:number};
+export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; temporary?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; shearLabel?:string; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; quietSummary?:boolean; stampNote?:string; } & {until:number};
 const hour=3600000;
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
@@ -305,18 +305,31 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const recoveryStatus=currentBelowVfr?[missed,nextVfr?null:missed?"NO NEW VFR ETA":"NO VFR ETA"].filter(Boolean).join(" · "):"";
   if(chosen.length||recoveryStatus)return {rows:chosen,empty:null,...(recoveryStatus?{recoveryStatus}:{})};
   const remaining=prevailing.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon);
-  if(!currentVfr&&now>=validStart&&remaining.length&&remaining.every(p=>quality(p.weather,p.raw)==="VFR")&&
-    timeline.overlays.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon).every(p=>!p.weather.codes.length&&!llws(p.raw)&&
-      (p.weather.visibilitySm===null||p.weather.visibilitySm>5)&&
-      (!p.weather.ceilingCoverage||p.weather.ceilingFt!==null&&p.weather.ceilingFt>3000))) {
-    const clear=remaining.every(p=>p.weather.skyCondition==="clear"&&!p.weather.codes.length);
-    // A through-window summary must not present the opening period's values
-    // as if they were fixed for the whole window.
-    const states=remaining.map(p=>futureWxMetrics(p.raw,p.weather.visibilitySm,p.weather.ceilingFt,p.weather.ceilingUnlimited));
-    const metrics=states[0].map(m=>states.every(state=>state.some(other=>other.kind===m.kind&&other.text===m.text&&other.category===m.category))
-      ?m:{...m,text:m.kind+" VARIES",category:"UNAVAILABLE" as const});
-    return {rows:[{id:"quiet",start:now,until:horizon,stamp:"VFR THROUGH "+futureWxTime(horizon,now,undefined,timeZone),label:clear?"CLEAR":"NO SIGNIFICANT CHANGES",
-      detail:metrics.map(m=>m.text).join(" · "),metrics,tone:"green",codes:[],theme:clear?"clear":"overcast",windIcon:false}],empty:null};
+  // No quiet tile can cover a gap, hide a conditional hazard, or imply
+  // that a restrictive observation has already improved.
+  let covered=now;
+  const quiet=now>=validStart&&remaining.length>0&&remaining.every(p=>{
+    const from=Date.parse(p.fromIso), to=Date.parse(p.toIso);
+    if(!Number.isFinite(from)||!Number.isFinite(to)||from>covered||
+      quality(p.weather,p.raw)!=="VFR"||p.weather.codes.length||llws(p.raw)||
+      windHeadline(windAt(Math.max(from,now))??parseForecastWindToken(p.raw)))return false;
+    covered=Math.max(covered,to);
+    return true;
+  })&&covered>=horizon&&!boardTop&&
+    !windHeadline(observed.available?observed.wind??null:null)&&!(observed.available&&observed.codes.some(c=>!lesser(c)))&&
+    timeline.overlays.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon).every(p=>
+      !p.weather.codes.length&&!llws(p.raw)&&!windHeadline(parseForecastWindToken(p.raw))&&
+      (p.weather.visibilitySm===null||(visForCategory(p.raw,p.weather.visibilitySm)??0)>5)&&
+      (!p.weather.ceilingCoverage||(p.weather.ceilingFt??0)>3000));
+  if(quiet) {
+    const end=forecastTimeParts(horizon,timeZone), start=forecastTimeParts(now,timeZone);
+    const zoneChanged=start.timeZoneName!==end.timeZoneName;
+    const time=(p:typeof end)=>p.hour+":"+p.minute+(timeZone==="UTC"?"z":zoneChanged?" "+p.timeZoneName:"L");
+    const crossesDate=start.year!==end.year||start.month!==end.month||start.day!==end.day;
+    return {rows:[{id:"quiet",quietSummary:true,start:now,until:horizon,stamp:time(start)+"–"+time(end),
+      stampNote:crossesDate?"THRU "+end.day+" "+end.month.toUpperCase():undefined,
+      label:currentVfr?"VFR CONTINUES":"VFR FORECAST",
+      detail:"No significant weather",tone:"green",codes:[],theme:"clear",windIcon:false}],empty:null};
   }
   return {rows:[],empty:now<validStart?"FORECAST NOT YET VALID":"NO SIGNIFICANT CHANGE IN WINDOW"};
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildFutureWxEvents, futureWxLabel, futureWxTime, futureWxMetrics } from '../app/futureWxEvents.ts';
 import { parseStructuredTaf } from '../app/aviationWeatherPriority.ts';
+import { resolveForecastWind } from '../app/forecastWind.ts';
 
 const now=(s='2026-12-03T03:00Z')=>Date.parse(s);
 const talk=(body,time,observed)=>{
@@ -44,7 +45,7 @@ test('the reported KMEM 19:00 local tile calls 22-kt gusts gusty winds',()=>{
 });
 test('a direction-only shift without significant wind gets no tile',()=>{
  const rows=talk('18015KT P6SM SKC FM030700 28015KT P6SM SKC',undefined,{available:true,category:'VFR',codes:[]}).rows;
- assert.deepEqual(rows,[]);
+ assert.deepEqual(rows.map(r=>r.label),['VFR CONTINUES']);
 });
 test('high sustained winds get their own label, without duplicating the same strength for a later turn',()=>{
  const rows=talk(base+' FM030700 27025KT P6SM SKC FM031200 33025KT P6SM SKC').rows;
@@ -52,14 +53,16 @@ test('high sustained winds get their own label, without duplicating the same str
  assert.equal(rows[0].windLabel,'270 @ 25 kts');
  assert.equal(rows[0].tone,'red');
 });
-test('quiet clear vs cloudy VFR produce one summary without inventing clear',()=>{
- const clear=talk(base+' FM031530 15010KT P6SM SKC').rows;
- assert.equal(clear.length,1);
- assert.equal(clear[0].label,'CLEAR');
- assert.equal(clear[0].stamp,'VFR THROUGH 04 DEC 03:00z');
- const cloudy=talk('16006KT P6SM BKN080 FM031530 15010KT P6SM BKN090').rows;
- assert.equal(cloudy[0].label,'NO SIGNIFICANT CHANGES');
- assert.equal(cloudy[0].theme,'overcast');
+test('quiet VFR without an available observation is a forecast, not a claim of continuity',()=>{
+ for(const body of [base,'16006KT P6SM BKN080 FM031530 15010KT P6SM BKN090']){
+  const {rows,empty}=talk(body);
+  assert.equal(empty,null);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].label,'VFR FORECAST');
+  assert.equal(rows[0].detail,'No significant weather');
+  assert.equal(rows[0].stamp,'03:00z–03:00z');
+  assert.equal(rows[0].stampNote,'THRU 04 DEC');
+ }
 });
 test('mixed and thunder intensity stay readable and never rate the storm by rain intensity',()=>{
  assert.equal(futureWxLabel(['-RA','BR']),'LIGHT RAIN & MIST');
@@ -159,9 +162,7 @@ test('metric boundaries and qualified visibility trigger the correct color',()=>
  assert.deepEqual(futureWxMetrics('M3SM',3,499).map(m=>m.category),['LIFR','IFR']);
  assert.deepEqual(futureWxMetrics('P5SM',5,3001).map(m=>m.category),['VFR','VFR']);
 });
-test('forecast rows distinguish unlimited, unknown and varying ceiling',()=>{
- assert.match(talk(base).rows[0].detail,/^CIG UNL · VIS >6 SM$/);
- assert.match(talk('16006KT P6SM BKN080 FM031530 15010KT P6SM BKN090').rows[0].detail,/^CIG VARIES · VIS >6 SM$/);
+test('hazard rows distinguish unavailable and unlimited ceilings',()=>{
  assert.match(talk(base+' FM031430 14008KT 1/2SM FG VV///').rows[0].detail,/CIG N\/A · VIS ½ SM/);
  assert.match(talk(base+' PROB30 0318/0322 3SM TSRA').rows[0].detail,/CIG UNL · VIS 3 SM/);
 });
@@ -301,12 +302,51 @@ test('no VFR tile when observed VFR, with later restrictions still on the timeli
  assert.equal(rows[0].conditional,true);
 });
 
-test('observed VFR keeps the quiet timeline empty but retains a genuine hazard in VFR',()=>{
+test('observed VFR gets a single quiet tile, but genuine hazards replace it',()=>{
  const obs={available:true,category:'VFR',codes:[]};
- assert.deepEqual(talk(base,undefined,obs),{rows:[],empty:'NO SIGNIFICANT CHANGE IN WINDOW'});
+ assert.deepEqual(talk(base,undefined,obs).rows.map(r=>[r.label,r.tone,r.quietSummary]),[['VFR CONTINUES','green',true]]);
  const rows=talk(base+' FM030400 16006KT 3SM BR BKN018 FM030700 17014G28KT P6SM BKN070',undefined,obs).rows;
  assert.equal(rows.at(-1).label,'GUSTY WINDS');
  assert.doesNotMatch(rows.at(-1).detail,/VFR EXPECTED/);
+});
+
+test('quiet forecast uses a Memphis range through expiration, with the ending local date',()=>{
+ const n=now('2026-12-09T00:30Z');
+ const taf=parseStructuredTaf('TAF KMEM 082334Z 0900/0912 16006KT P6SM SCT075 FM090400 22006KT P6SM SCT090',new Date(n));
+ const obs={available:true,category:'VFR',codes:[]};
+ const {rows:[r]}=buildFutureWxEvents(taf,n,obs,[],'America/Chicago');
+ assert.equal(r.stamp,'18:30L–06:00L');
+ assert.equal(r.stampNote,'THRU 09 DEC');
+ assert.equal(r.until,now('2026-12-09T12:00Z'));
+ assert.equal(r.start,n);
+ assert.equal(buildFutureWxEvents(taf,r.until,obs).empty,'FORECAST UNAVAILABLE');
+ const withGap={...taf,prevailing:[taf.prevailing[0]]};
+ assert.equal(buildFutureWxEvents(withGap,n,obs).rows.length,0);
+});
+
+test('quiet tile cannot hide tempo, probability, shear, or observed-versus-forecast disagreement',()=>{
+ const obs={available:true,category:'VFR',codes:[]};
+ for(const [tail,headline] of [
+   [' TEMPO 0306/0308 BKN008','IFR CEILING'],
+   [' PROB30 0306/0308 P6SM VCTS','PSBL TSTMS IN THE VICINITY'],
+   [' WS020/25045KT','LOW-LEVEL WIND SHEAR']]){
+  const {rows}=talk(base+tail,undefined,obs);
+  assert.ok(rows.some(r=>r.label===headline),tail+': '+rows.map(r=>r.label));
+  assert.ok(rows.every(r=>!r.quietSummary));
+ }
+ const lower=talk(base,undefined,{...obs,category:'IFR'});
+ assert.match(lower.recoveryStatus,/VFR NOT OBSERVED/);
+ assert.ok(lower.rows.every(r=>!r.quietSummary));
+ assert.equal(talk(base+' PROB30 0403/0406 3SM TSRA',undefined,obs).rows[0].label,'VFR CONTINUES');
+});
+
+test('an empty change list is not a quiet forecast when current rain or gusts persist',()=>{
+ const obs={available:true,category:'VFR',codes:['-RA']};
+ assert.deepEqual(talk('16006KT P6SM -RA BKN080',undefined,obs).rows,[]);
+ const wind=resolveForecastWind(parseStructuredTaf('TAF KMEM 022337Z 0300/0406 16018G25KT P6SM SKC',new Date(now())).windPeriods,now());
+ assert.ok(wind);
+ assert.deepEqual(talk('16018G25KT P6SM SKC',undefined,{...obs,codes:[],wind}).rows,[]);
+ assert.deepEqual(talk(base,undefined,{...obs,codes:[],wind}).rows,[]);
 });
 
 test('with below-VFR observations, the next VFR return remains within the chronological three-tile cap',()=>{

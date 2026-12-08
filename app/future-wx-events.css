@@ -88,3 +88,15 @@
 .future-wx-shear { color: #ffcf82; font-weight: 700; overflow-wrap: normal; }
 .future-wx-copy .future-wx-shear strong { font-size: inherit; white-space: nowrap; }
 .future-wx-shear > span { display: inline-block; max-width: 100%; }
+
+/* A quiet forecast is one normal-height tile, not three placeholders. */
+.future-wx-event[data-quiet="true"] {
+  grid-template-columns: minmax(0,34%) minmax(0,1fr) max-content;
+}
+.future-wx-event[data-quiet="true"] .future-wx-stamp { gap: 1px; }
+.future-wx-event[data-quiet="true"] .future-wx-stamp-note { font-size: .86em; }
+.future-wx-event[data-quiet="true"] .future-wx-event-name { color: var(--future-tone); }
+.future-wx-event[data-quiet="true"] .future-wx-event-name::before {
+  content: ""; display: inline-block; width: .44em; height: .44em;
+  margin-right: .42em; border-radius: 50%; vertical-align: .17em; background: currentColor;
+}
