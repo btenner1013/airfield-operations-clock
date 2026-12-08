@@ -17,6 +17,7 @@ export type RunwayOperationsSnapshot = Readonly<{
   arrivals: readonly RunwayEnd[];
   departures: readonly RunwayEnd[];
   closed: readonly RunwayEnd[];
+  reopened: readonly RunwayEnd[];
   atisObservedAt: string | null;
   atisLetter: string | null;
   atisReportValid: boolean;
@@ -31,7 +32,7 @@ export type RunwayOperationsSnapshot = Readonly<{
 export type ResolvedRunway = Readonly<{
   id: string;
   ends: readonly RunwayEnd[];
-  state: "closed" | "active" | "unknown";
+  state: "closed" | "active" | "reported-open" | "unknown";
   arrivals: readonly RunwayEnd[];
   departures: readonly RunwayEnd[];
   closureSources: readonly ("ATIS" | "NOTAM")[];
@@ -92,11 +93,29 @@ function timestamp(value: unknown): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
+function explicitAtisRunwayStates(data: Record<string, unknown>, observedAt: string | null) {
+  const text = (string(data.atisText) || "").toUpperCase();
+  const header = text.match(/^(?:K?MEM\s+)?(?:D-)?ATIS\s+INFO(?:RMATION)?\s+([A-Z])\s+(\d{4})Z\b/);
+  const letter = atisLetter(data.atisReportedLetter);
+  const identity = string(data.atisReportIdentity)?.toUpperCase();
+  if (!header || !letter || header[1] !== letter ||
+      observedAt?.slice(11, 16).replace(":", "") !== header[2] ||
+      (identity && identity !== `${letter}:${header[2]}Z`)) return { opened: [], closed: [] };
+  const runway = String.raw`(?:18[CLR]|36[CLR]|0?9|27)`;
+  const declared = (states: string) => normalizeRunwayEnds(Array.from(
+    text.matchAll(new RegExp(
+      String.raw`(?:^|[.;!])\s*(?:RY|RYS|RWYS?|RUNWAYS?)\s+(`+runway+String.raw`(?:\s*(?:[/,]|\bAND\b)\s*`+runway+String.raw`)*)\s+(?:(?:IS|ARE|HAS|HAVE)\s+)?(?:NOW\s+)?(?:`+states+String.raw`)(?=\s*(?:[.;!]|$))`,"g",
+    )), match => match[1],
+  ));
+  return { opened: declared("OPEN|REOPENED"), closed: declared("CLSD|CLOSED") };
+}
+
 export function normalizeRunwayOperations(payload: unknown): RunwayOperationsSnapshot {
   const data = object(payload);
   const lastGood = object(data.lastKnownGoodUsed);
   const fields = ATIS_FIELDS.map(key => Object.hasOwn(data, key) ? reportedRunwayEnds(data[key]) : null);
   const observedAt = timestamp(data.atisObservedZ), status = string(data.atisFetchStatus), source = string(data.atisSelectedSource);
+  const explicit = explicitAtisRunwayStates(data, observedAt);
   // Only a structurally reported set can confirm that no NOTAM closures remain.
   const notamPayloadValid = Array.isArray(data.runwayClosureNotams) && data.runwayClosureNotams.every(value => {
     const record = object(value);
@@ -105,7 +124,8 @@ export function normalizeRunwayOperations(payload: unknown): RunwayOperationsSna
   return {
     arrivals: fields[0] || [],
     departures: fields[1] || [],
-    closed: fields[2] || [],
+    closed: [...new Set([...(fields[2] || []), ...explicit.closed])],
+    reopened: explicit.opened,
     atisObservedAt: observedAt,
     atisLetter: atisLetter(data.atisReportedLetter) || atisLetter(data.atisLetter),
     atisReportValid: fields.every(field => field !== null) && !!observedAt && ATIS_REPORT_STATUSES.has(status?.toUpperCase() || "") && atisSourceValid(source),
@@ -166,7 +186,7 @@ export function mergeRunwayOperations(previous: RunwayOperationsSnapshot | null 
   // Never reuse the previous ATIS's NOTAM acquisition time for a new response.
   return {
     ...base,
-    arrivals: previous.arrivals, departures: previous.departures, closed: previous.closed,
+    arrivals: previous.arrivals, departures: previous.departures, closed: previous.closed, reopened: previous.reopened || [],
     atisObservedAt: previous.atisObservedAt, atisLetter: previous.atisLetter,
     atisReportValid: true, atisFetchStatus: previous.atisFetchStatus,
     atisSource: previous.atisSource, atisSourceRejected: true,
@@ -178,6 +198,7 @@ export function restoreRunwayOperations(value: unknown, now: number): RunwayOper
   const data = object(value);
   if (data.atisReportValid !== true || typeof data.atisSourceRejected !== "boolean" ||
       !(data.atisLetter === null || atisLetter(data.atisLetter) === data.atisLetter) ||
+      !(data.reopened === undefined || validEndArray(data.reopened)) ||
       !Array.isArray(data.closures) || !data.closures.every(value => {
         const closure = object(value);
         return validEndArray(closure.ends) && closure.ends.length > 0 &&
@@ -191,7 +212,7 @@ export function restoreRunwayOperations(value: unknown, now: number): RunwayOper
   const candidate = data as RunwayOperationsSnapshot;
   if (!usableAtis(candidate, now)) return null;
   // Cached NOTAMs can still veto conflicting arrows, but cannot assert a fresh closure.
-  return { ...candidate, atisSourceRejected: true, notamFetchStatus: "RESTORED_CACHE" };
+  return { ...candidate, reopened: candidate.reopened || [], atisSourceRejected: true, notamFetchStatus: "RESTORED_CACHE" };
 }
 
 /** Re-evaluate age on each clock tick without expiring the last valid ATIS report. */
@@ -206,16 +227,23 @@ export function resolveRunwayOperations(snapshot: RunwayOperationsSnapshot | nul
     const atisClosed = atisAvailable && data.closed.some(belongs);
     const relevant = data.closures.filter(closure => closure.ends.some(belongs));
     const effective = relevant.filter(closure => closure.effectiveStart && closure.effectiveEnd && Date.parse(closure.effectiveStart) <= nowMs && nowMs < Date.parse(closure.effectiveEnd));
-    const notamClosed = notamsCurrent && effective.length > 0;
+    const observed = data.atisObservedAt ? Date.parse(data.atisObservedAt) : NaN;
+    // An explicit and recent reopening can change the summary, but it does
+    // not cancel the original NOTAM or imply controller clearance.
+    const reopened = !atisClosed && atisCurrent && nowMs >= observed && nowMs - observed < 60 * 60000 &&
+      !!data.reopened?.some(belongs) && notamsCurrent && effective.length > 0 &&
+      relevant.every(closure => closure.effectiveStart && closure.effectiveEnd) &&
+      effective.every(closure => Date.parse(closure.effectiveStart!) <= observed);
+    const notamClosed = notamsCurrent && effective.length > 0 && !reopened;
     const closed = atisClosed || notamClosed;
     // NOTAM freshness is unchanged. A stale effective or unbounded NOTAM
     // cannot assert closure, but still suppresses conflicting runway use.
-    const closureUncertain = !closed && (effective.length > 0 || relevant.some(closure => !closure.effectiveStart || !closure.effectiveEnd));
-    const arrivals = atisAvailable && !closed && !closureUncertain ? data.arrivals.filter(belongs) : [];
-    const departures = atisAvailable && !closed && !closureUncertain ? data.departures.filter(belongs) : [];
+    const closureUncertain = !closed && !reopened && (effective.length > 0 || relevant.some(closure => !closure.effectiveStart || !closure.effectiveEnd));
+    const arrivals = atisAvailable && !closed && !reopened && !closureUncertain ? data.arrivals.filter(belongs) : [];
+    const departures = atisAvailable && !closed && !reopened && !closureUncertain ? data.departures.filter(belongs) : [];
     return {
       id, ends,
-      state: closed ? "closed" : arrivals.length || departures.length ? "active" : "unknown",
+      state: closed ? "closed" : reopened ? "reported-open" : arrivals.length || departures.length ? "active" : "unknown",
       arrivals, departures,
       closureSources: [...(atisClosed ? ["ATIS" as const] : []), ...(notamClosed ? ["NOTAM" as const] : [])],
       closureUncertain,

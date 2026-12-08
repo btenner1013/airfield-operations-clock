@@ -215,3 +215,29 @@ test("only an explicit valid NOTAM set can clear retained conflicting closures",
   assert.equal(confirmed.notamsCurrent,true);
   assert.equal(strip(confirmed,"18R/36L").state,"active");
 });
+
+test("only a fresh, explicit ATIS reopening removes the NOTAM closure from the display summary", () => {
+  const input = { atisReportedClosedRunways: "NONE", atisReportedArrRunways: "36L", atisReportedDepRunways: "36L",
+    atisText: "MEM ATIS INFO R 1454Z. RWY 36L IS NOW OPEN. ADVS YOU HAVE INFO R." };
+  const explicit = strip(resolve(input), "18R/36L");
+  assert.equal(explicit.state, "reported-open");
+  assert.deepEqual(explicit.arrivals, []);
+  assert.equal(strip(resolve({ ...input, atisText:"MEM ATIS INFO R 1454Z. SIMUL APCH IN USE RWY 36L." }), "18R/36L").state, "closed");
+  for (const overrides of [
+    { atisText:"MEM ATIS INFO R 1454Z. RWY 36L OPEN FOR CROSSING ONLY." },
+    { atisText:"MEM ATIS INFO R 1454Z. RWY 36L IS NOT OPEN." },
+    { atisText:"MEM ATIS INFO S 1454Z. RWY 36L IS OPEN." },
+    { atisText:"MEM ATIS INFO R 1452Z. RWY 36L IS OPEN." },
+    { atisSourceIsCurrent:false },
+    { atisReportedClosedRunways:"18R" },
+    { runwayClosureNotams:[{...feed.runwayClosureNotams[0],effectiveStart:"202610161455"}] },
+  ]) assert.equal(strip(resolve({ ...input, ...overrides }), "18R/36L").state, "closed");
+  assert.equal(strip(resolve(input,Date.parse("2026-10-16T15:54:00Z")), "18R/36L").state, "closed");
+  assert.equal(strip(resolve({ ...input, milNotamFetchStatus:"FAILED" }), "18R/36L").state, "unknown");
+});
+test("plain-language ATIS closure applies without a corresponding NOTAM", () => {
+  const r=strip(resolve({atisReportedClosedRunways:"NONE",runwayClosureNotams:[],
+    atisText:"MEM ATIS INFO R 1454Z. RWY 36L IS NOW CLOSED. ADVS YOU HAVE INFO R."}),"18R/36L");
+  assert.equal(r.state,"closed");
+  assert.deepEqual(r.closureSources,["ATIS"]);
+});

@@ -6,6 +6,7 @@ export default function RunwayStatus({operations}:{operations:ResolvedRunwayOper
   const groups=[
     {label:'ARR',state:'active',values:active.flatMap(runway=>runway.arrivals)},
     {label:'DEP',state:'active',values:active.flatMap(runway=>runway.departures)},
+    {label:'OPEN · ATIS',state:'reported-open',values:operations.runways.filter(runway=>runway.state==='reported-open').map(runway=>runway.id)},
     {label:'CLSD',state:'closed',values:operations.runways.filter(runway=>runway.state==='closed').map(runway=>runway.id)},
   ].filter(row=>row.values.length>0);
   if(!groups.length)return null;

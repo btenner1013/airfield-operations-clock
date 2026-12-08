@@ -36,6 +36,7 @@
 }
 .runway-status-row { color:#62e5a6; }
 .runway-status-row[data-state="closed"] { color:#ff7179; }
+.runway-status-row[data-state="reported-open"] { color:#ffd489; }
 .runway-status text { fill:currentColor;stroke:#001018;stroke-width:1px;paint-order:stroke fill; }
 .runway-status-label { font-size:13px;font-weight:700;letter-spacing:1px; }
 .runway-status-value { font-size:17px;font-weight:800; }
