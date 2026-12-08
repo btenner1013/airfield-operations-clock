@@ -6,10 +6,11 @@ const css = readFileSync(new URL("../app/information-bar.css", import.meta.url),
 const solarCss = readFileSync(new URL("../app/solar-lunar.css", import.meta.url), "utf8");
 
 test("current-weather overhaul retains source values, modifier, feed status and conditional lightning", () => {
-  for (const text of ["weather.temperatureF", "!modelMetricsAvailable ? \"—\" : weather.feelsLikeF", "weather.humidity", "weather.description", "currentPresentation.secondaryLabel", "effBase.toLocaleString()", "UNLIMITED (UNL)", "METAR FEED", "METAR ${metarState}", 'lightningDisplay.severity!=="none"', "lightningDisplay.text", "lightningDisplay.isStale", "lightningDisplay.sourceTime"]) assert.ok(page.includes(text), text);
+  for (const text of ["weather.temperatureF", "!modelMetricsAvailable ? \"—\" : weather.feelsLikeF", "weather.humidity", "weather.description", "currentPresentation.secondaryLabel", "effBase.toLocaleString()", "UNL", "METAR FEED", "METAR ${metarState}", 'lightningDisplay.severity!=="none"', "lightningDisplay.text", "lightningDisplay.isStale", "lightningDisplay.sourceTime"]) assert.ok(page.includes(text), text);
   assert.match(page, /current-weather-stats/);
   assert.match(page, /FEELS LIKE/);
   assert.match(page, /HUMIDITY/);
+  assert.match(page, /currentReadings\.dewPoint&&.*DEW PT/);
   assert.match(page, /CEILING/);
 });
 
@@ -47,7 +48,7 @@ test("ceiling inherits the other weather readout sizes while retaining wrapping"
  assert.match(css,/\.current-ceiling strong \{ white-space: normal; overflow-wrap: anywhere/);
  assert.match(css,/\.current-weather-stats strong \{[^}]*clamp\(15px, 5\.5cqw, 22px\)/);
  assert.match(css,/min-width: 0/);
- for(const label of ['UNAVAILABLE','UNLIMITED (UNL)','effBase.toLocaleString()'])assert.ok(page.includes(label));
+ for(const label of ['UNAVAILABLE','UNL','effBase.toLocaleString()'])assert.ok(page.includes(label));
 });
 
 

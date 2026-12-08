@@ -96,7 +96,7 @@ test('JSON null ceiling needs explicit current METAR unlimited evidence; missing
  const data=payload({ceilingFt:null,ceilingDisplay:'UNL',metarCeilingFt:null,obsFieldSources:{ceiling:'NONE',visibility:'ATIS',tempDp:'ATIS'}});
  for(const sky of ['CLR','SKC','FEW005 SCT070']) {
   const r=read({...data,metar:`METAR KMEM 162154Z 35010KT 10SM ${sky} 17/03 A3025`});
-  assert.deepEqual(r.ceiling.value,{kind:'unlimited'});assert.equal(r.ceiling.display,'UNLIMITED (UNL)');
+  assert.deepEqual(r.ceiling.value,{kind:'unlimited'});assert.equal(r.ceiling.display,'UNL');assert.equal(r.trends.ceiling?.direction,'down');
   assert.equal(getFlightCategory(r.visibility.value,null,'CLR',true).cat,'VFR');
  }
  for(const sky of ['', 'BKN///','VV///','CLR BKNABC','SCT///','CLR SCT///','FEW005 SCTABC','BKN065']) {
@@ -110,6 +110,21 @@ test('JSON null ceiling needs explicit current METAR unlimited evidence; missing
  assert.equal(read({...data,metar:'METAR KMEM 162154Z 10SM CLR 17/03 A3025',metarFetchStatus:'STALE_SOURCE'}).ceiling,null);
 });
 
+test('current selected dew point is Fahrenheit and absent on missing, stale, offline, or simulated inputs',()=>{
+ for(const [c,f] of [[12,54],[0,32],[-5,23],[-40,-40]]) {
+  const r=read(payload({dewpointC:c}));
+  assert.equal(r.dewPoint.display,f+'°F');
+  assert.match(r.dewPoint.title,/ATIS/);
+ }
+ const metar=read(payload({dewpointC:3,obsFieldSources:{tempDp:'METAR'}}));
+ assert.equal(metar.dewPoint.display,'37°F');
+ assert.match(metar.dewPoint.title,/METAR/);
+ for(const dewpointC of [null,undefined,'12',99,NaN]) assert.equal(read(payload({dewpointC})).dewPoint,null);
+ for(const options of [{atisAgeMinutes:90},{atisFetchStatus:'USED_LAST_GOOD'},{atisSourceIsCurrent:false},{lastKnownGoodUsed:{atis:true}}])
+  assert.equal(read(payload({dewpointC:12,...options})).dewPoint,null);
+ assert.equal(read(payload({dewpointC:12}),now,{feedStatus:'OFFLINE'}).dewPoint,null);
+ assert.equal(resolveCurrentWeatherReadings(weather(payload({dewpointC:12})),now,true).dewPoint,null);
+});
 test('legacy fallback is only for the entirely absent extension; partial payload/cache/error/demo do not invent arrows',()=>{
  assert.equal(normalizeCurrentOpsWeather({metar:'METAR KMEM'}),undefined);
  assert.equal(read({metar:'METAR KMEM'}).usesOps,false);

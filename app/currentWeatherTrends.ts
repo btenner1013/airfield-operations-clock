@@ -11,12 +11,12 @@ type SourceEvidence = { source:ObservationSource; observedAt:string|null; status
 type ReportedMetric<T> = { value:T|null; display:string|null; source:SourceEvidence|null; direction:TrendDirection|null };
 export type CurrentOpsWeatherSnapshot = {
   updatedAt:string|null; referenceAt:string|null; lookbackHours:number|null; referenceSource:string|null; sampleCount:number|null;
-  ceiling:ReportedMetric<CeilingReading>; visibility:ReportedMetric<number>; temperature:ReportedMetric<number>;
+  ceiling:ReportedMetric<CeilingReading>; visibility:ReportedMetric<number>; temperature:ReportedMetric<number>; dewPoint:ReportedMetric<number>;
 };
 export type CurrentWeatherTrends = Record<CurrentTrendMetric,TrendComparison|null>;
 type CurrentReading<T> = { value:T; display:string; title:string };
 export type CurrentWeatherReadings = {
-  usesOps:boolean; feedDelayed:boolean; ceiling:CurrentReading<CeilingReading>|null; visibility:CurrentReading<number>|null; temperature:CurrentReading<number>|null; trends:CurrentWeatherTrends;
+  usesOps:boolean; feedDelayed:boolean; ceiling:CurrentReading<CeilingReading>|null; visibility:CurrentReading<number>|null; temperature:CurrentReading<number>|null; dewPoint:CurrentReading<number>|null; trends:CurrentWeatherTrends;
 };
 
 // Two normal ten-minute updater cadences. A delayed JSON suppresses trend arrows,
@@ -95,7 +95,7 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
       ceilingValue={kind:"height",feet};ceilingDisplay=`${feet.toLocaleString("en-US")} FT`;
     }
   } else if(data.ceilingFt===null&&sources.ceiling==="NONE"&&confirmedUnlimited(data)) {
-    ceilingValue={kind:"unlimited"};ceilingDisplay="UNLIMITED (UNL)";ceilingSource=sourceEvidence(data,"METAR");
+    ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";ceilingSource=sourceEvidence(data,"METAR");
   }
   const sourceCeiling=ceilingSource?data[`${ceilingSource.source.toLowerCase()}CeilingFt`]:undefined;
   if(sourceCeiling!==undefined&&ceilingValue?.kind==="height"&&sourceCeiling!==ceilingValue.feet) ceilingValue=null;
@@ -108,6 +108,7 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
     ceiling:{value:ceilingValue,display:ceilingDisplay,source:ceilingSource,direction:normalizeReportedTrend(data.ceilingTrend,data.ceilingTrendText)},
     visibility:{value:visibilityValue,display:visDisplay,source:visibilitySource,direction:normalizeReportedTrend(data.visibilityTrend,data.visibilityTrendText)},
     temperature:{value:inRange(data.tempC,-100,60),display:null,source:sourceEvidence(data,sources.tempDp),direction:normalizeReportedTrend(data.tempTrend,data.tempTrendText)},
+    dewPoint:{value:inRange(data.dewpointC,-100,60),display:null,source:sourceEvidence(data,sources.tempDp),direction:null},
   };
 }
 
@@ -130,7 +131,7 @@ function validReference(snapshot:CurrentOpsWeatherSnapshot):boolean {
 
 /** Recheck generation and each selected observation on every render, including after sleep. */
 export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simulated=false):CurrentWeatherReadings {
-  const snapshot=weather.currentOpsWeather,result:CurrentWeatherReadings={usesOps:!simulated&&snapshot!==undefined,feedDelayed:false,ceiling:null,visibility:null,temperature:null,trends:emptyTrends()};
+  const snapshot=weather.currentOpsWeather,result:CurrentWeatherReadings={usesOps:!simulated&&snapshot!==undefined,feedDelayed:false,ceiling:null,visibility:null,temperature:null,dewPoint:null,trends:emptyTrends()};
   if(simulated||!snapshot||weather.requestStatus==="ERROR"||weather.feedStatus==="OFFLINE") return result;
   // Missing/malformed/future generations are not evidence. An older generation can
   // still contain a current METAR/ATIS; never renew that observation's own age.
@@ -145,6 +146,8 @@ export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simul
   result.visibility=read(snapshot.visibility,"visibility",snapshot.visibility.display);
   const temp=snapshot.temperature.value;
   result.temperature=read(snapshot.temperature,"actual temperature",temp===null?null:String(Math.round(temp*9/5+32)));
+  const dewPoint=snapshot.dewPoint;
+  if(dewPoint?.value!=null) result.dewPoint=read(dewPoint,"dew point",String(Math.round(dewPoint.value*9/5+32))+"°F");
   for(const metric of ["ceiling","visibility","temperature"] as const) {
     const direction=snapshot[metric].direction;
     if(result[metric]&&direction&&hasReference) result.trends[metric]={direction,referenceAt:snapshot.referenceAt!,updatedAt,lookbackHours:3};

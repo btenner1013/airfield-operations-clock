@@ -749,10 +749,11 @@ export default function Home() {
               <b className="clock-rvr-label"><i className="clock-rvr-dot" aria-hidden="true"/>RVR{rvr.length===1?" · "+rvr[0].runway:""}</b>
               {rvr.map(r=><span key={r.runway} className="clock-rvr-reading" title={r.source+" "+new Date(r.time).toISOString().slice(11,16)+"z · "+r.range}>{rvr.length>1?r.runway+" · ":""}{compactRvrRange(r.range)}</span>)}
             </div>}
-            <div className="current-weather-stats">
+            <div className="current-weather-stats" data-dew-point={!!currentReadings.dewPoint||undefined}>
               <div><span>FEELS LIKE</span><strong>{!modelMetricsAvailable ? "—" : weather.feelsLikeF}°F</strong></div>
               <div><span>HUMIDITY</span><strong>{!modelMetricsAvailable ? "—" : weather.humidity}%</strong></div>
-              <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title}>{readout(currentReadings.usesOps ? currentReadings.ceiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNLIMITED (UNL)",ceilingRestriction)}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} /></strong></div>
+              {currentReadings.dewPoint&&<div className="current-dew-point"><span>DEW PT</span><strong title={currentReadings.dewPoint.title}>{currentReadings.dewPoint.display}</strong></div>}
+              <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title}>{readout(currentReadings.usesOps ? currentReadings.ceiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNL",ceilingRestriction)}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} /></strong></div>
             </div>
             {currentAlertSegments.map((alert,index)=>(
               <OperationalWarning key={index} kind="weather" placement={alert.scope} segments={[alert]} text={alert.text} tone={alert.colorClass.slice(6)}
