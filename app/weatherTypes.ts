@@ -1,3 +1,4 @@
+import type { FutureWxTaf } from "./tafHandoff";
 import type { HourlyTemperature } from "./forecastTemperature";
 import type { RvrObservation } from "./runwayVisualRange";
 import type { WindShearReport } from "./windShear";
@@ -85,6 +86,7 @@ export type Weather = {
   feedError:string|null;
   rawMetar?:string|null;
   rawTaf?:string|null;
+  priorFutureWxTaf?:FutureWxTaf|null;
 };
 
 export type WeatherFetchResult = {

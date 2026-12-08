@@ -31,6 +31,7 @@ import RunwayPlacement from "./RunwayPlacement";
 import { markRunwayOperationsLastKnown, normalizeRunwayOperations } from "./runwayOperations";
 import WeatherIcon from "./WeatherIcon";
 import FutureWxCard from "./FutureWxCard";
+import { futureWxTaf, futureWxTimeline } from "./tafHandoff";
 import { readHourlyTemperatures, eventTemperatureF } from "./forecastTemperature";
 import SantaFlyby from "./SantaFlyby";
 import NewYearFireworks from "./NewYearFireworks";
@@ -648,10 +649,12 @@ export default function Home() {
   const feed=weather.feedStatus;
   const wxClass=metarState==="STALE"||metarState==="UNAVAILABLE"?"warn":feed==="OK"?"ok":feed==="OFFLINE"?"off":"chk";
   const metarDiagnostic=metarState==="UNAVAILABLE"?"METAR UNAVAILABLE":`METAR ${aviationStamp(weather.metarObsIso)} · AGE ${ageStr} · ${metarState}`;
-  const eventTaf=useMemo(()=>{
-    if(typeof weather.rawTaf!=="string"||weather.rawTaf.length>18000||/\b(?:BECMG|NIL|CNL)\b/.test(weather.rawTaf)||!weather.tafIssueIso)return null;
-    return parseStructuredTaf(weather.rawTaf,new Date(weather.tafIssueIso));
-  },[weather.rawTaf,weather.tafIssueIso]);
+  const tafNow=now.getTime();
+  // Memoize by minute; TAF validity changes only on whole UTC minutes.
+  const tafMinute=Math.floor(tafNow/60000)*60000;
+  const eventTaf=useMemo(()=>futureWxTimeline(futureWxTaf(weather.rawTaf,weather.tafIssueIso),
+    weather.priorFutureWxTaf,tafMinute),
+    [weather.rawTaf,weather.tafIssueIso,weather.priorFutureWxTaf,tafMinute]);
   const tafDiagnostic=tafState==="UNAVAILABLE"?"TAF UNAVAILABLE":`TAF ${aviationStamp(weather.tafIssueIso)} · ${tafState==="CURRENT"?`VALID TO ${aviationStamp(weather.tafValidEndIso)}`:tafState}`;
   const feedDiagnostic=feed==="OK"?`FEED OK · UPDATED ${aviationStamp(weather.lastRefreshSuccessIso)}`:`FEED ${feed} · LAST OK ${aviationStamp(weather.lastRefreshSuccessIso)}`;
   // PoP silently falls back to the model when the pinned gridpoint stops answering, so the

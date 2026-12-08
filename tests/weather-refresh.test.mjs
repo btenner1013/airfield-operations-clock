@@ -366,3 +366,17 @@ test('old or malformed cache alert provenance is retained without crashing or in
   assert.equal(r.current[0].stale,true);assert.equal(r.current[0].sourceTime,null);
  }
 });
+
+test('TAF handoff survives repeat polls and cache, but not an explicit cancellation',()=>{
+ const prior=weather({rawTaf:'TAF KMEM 200500Z 2006/2112 18006KT P6SM SKC'});
+ const next=weather({rawTaf:'TAF KMEM 201136Z 2012/2118 18006KT P6SM SKC',tafIssueIso:'2026-07-20T11:36:00Z',
+   tafValidStartIso:'2026-07-20T12:00:00Z',tafValidEndIso:'2026-07-21T18:00:00Z'});
+ const result={weather:next,tafValid:true,metarValid:true,modelValid:true,windValid:true,feedReached:true};
+ const pending=mergeWeather(prior,result);
+ assert.equal(pending.priorFutureWxTaf.raw,prior.rawTaf);
+ assert.equal(mergeWeather(pending,result).priorFutureWxTaf.raw,prior.rawTaf);
+ const cached=restoreWeatherCache(serializeWeatherCache(pending,iso),new Date());
+ assert.equal(cached.priorFutureWxTaf.raw,prior.rawTaf);
+ const cancelled=mergeWeather(pending,{...result,weather:{...next,rawTaf:'TAF AMD KMEM 201145Z 2012/2118 CNL'},tafValid:false});
+ assert.equal(cancelled.priorFutureWxTaf,null);
+});

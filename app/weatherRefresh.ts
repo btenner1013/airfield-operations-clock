@@ -1,3 +1,4 @@
+import { futureWxTaf, retainPriorFutureWxTaf } from "./tafHandoff.ts";
 import { retainReportedTemperature } from "./reportedTemperature.ts";
 import { ATIS_WIND_CURRENT_MINUTES, METAR_WIND_CURRENT_MINUTES, type CurrentWindRecord } from "./currentWind.ts";
 import { matchPeriodPrecipitation } from "./futureWeather.ts";
@@ -83,7 +84,7 @@ export function classifyTafFreshness(times:TafTimes, nowMs:number):TafFreshness 
 }
 
 const METAR_KEYS:(keyof Weather)[]=["temperatureF","condition","description","operationalWeather","observationTime","source","cloudCoverage","cloudBaseFt","visibilitySm","phenomena","metarObsIso","rawMetar"];
-const TAF_KEYS:(keyof Weather)[]=["forecast","tafHazards","tafIssueIso","tafValidStartIso","tafValidEndIso","rawTaf"];
+const TAF_KEYS:(keyof Weather)[]=["priorFutureWxTaf","forecast","tafHazards","tafIssueIso","tafValidStartIso","tafValidEndIso","rawTaf"];
 const MODEL_KEYS:(keyof Weather)[]=["feelsLikeF","humidity","modelObsIso","modelHourlyTemperatures","sunriseLocal","sunsetLocal","solarDays"];
 
 function integerInRange(value:unknown,min:number,max:number):value is number {
@@ -157,6 +158,14 @@ export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weathe
     preserve(merged,previous,TAF_KEYS);
     const samples=result.modelValid?incomingForecast:[];
     merged.forecast=rematchPrecipitation(previous.forecast,samples,result);
+  }
+  if(/\b(?:CNL|NIL)\b/i.test(result.weather.rawTaf??"")) merged.priorFutureWxTaf=null;
+  else if(result.tafValid){
+    const current=futureWxTaf(merged.rawTaf,merged.tafIssueIso);
+    const last=futureWxTaf(previous.rawTaf,previous.tafIssueIso);
+    merged.priorFutureWxTaf=current?.raw===last?.raw
+      ? previous.priorFutureWxTaf??null
+      : retainPriorFutureWxTaf(current,[last,previous.priorFutureWxTaf]);
   }
   if(result.tafValid&&!result.weather.forecast.length&&previous.forecast.length) {
     merged.forecast=rematchPrecipitation(previous.forecast,[],result);

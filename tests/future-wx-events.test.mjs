@@ -3,6 +3,7 @@ import test from 'node:test';
 import { buildFutureWxEvents, futureWxLabel, futureWxTime, futureWxMetrics } from '../app/futureWxEvents.ts';
 import { parseStructuredTaf } from '../app/aviationWeatherPriority.ts';
 import { resolveForecastWind } from '../app/forecastWind.ts';
+import { futureWxTimeline } from '../app/tafHandoff.ts';
 
 const now=(s='2026-12-03T03:00Z')=>Date.parse(s);
 const talk=(body,time,observed)=>{
@@ -95,7 +96,7 @@ test('dates, minutes, month rollover, expired and unknown never become clear',()
  assert.equal(futureWxTime(now('2026-12-31T23:30Z'),now(),now('2027-01-01T03:00Z')),'31 DEC 23:30z–01 JAN 03:00z');
  assert.equal(talk(base,'2026-12-04T06:00Z').empty,'FORECAST UNAVAILABLE');
  assert.equal(talk('16006KT').empty,'NO SIGNIFICANT CHANGE IN WINDOW');
- assert.equal(talk(base,'2026-12-02T23:45Z').empty,'FORECAST NOT YET VALID');
+ assert.equal(talk('16006KT','2026-12-02T23:45Z').empty,'FORECAST NOT YET VALID');
 });
 test('wind shear is not mistaken for surface wind or buried by a routine sky change',()=>{
  const [row]=talk(base+' FM030800 16006KT P6SM SCT060 WS020/21050KT').rows;
@@ -440,4 +441,28 @@ test('Dec 6 KMEM TAF shows shear in Memphis time and clears it at the replacing 
  assert.equal(active?.windLabel,'170 @ 14 G24 kts');
  assert.equal(active?.shearLabel,'190 @ 45 kts at 2,000 ft AGL');
  assert.ok(read('2026-12-06T10:00Z').every(row=>!row.shearLabel));
+});
+
+test('KMEM early TAF handoff keeps VFR, then switches to the new expiry on time',()=>{
+ const prior={raw:'TAF KMEM 080520Z 0806/0912 03003KT P6SM SKC FM090000 04005KT P6SM FEW150',issueIso:'2026-12-08T05:20Z'};
+ const next={raw:'TAF KMEM 081136Z 0812/0918 35003KT P6SM SCT250 FM090300 VRB03KT P6SM BKN100',issueIso:'2026-12-08T11:36Z'};
+ const obs={available:true,category:'VFR',codes:[]};
+ const rows=(t,a=prior,product=next)=>buildFutureWxEvents(futureWxTimeline(product,a,now(t)),now(t),obs,[],'America/Chicago').rows;
+ const [before]=rows('2026-12-08T11:48Z');
+ assert.equal(before.label,'VFR CONTINUES');
+ assert.equal(before.stamp,'08 DEC 05:48L');
+ assert.equal(before.stampNote,'TO 09 DEC 12:00L');
+ const [cold]=rows('2026-12-08T11:48Z',null);
+ assert.equal(cold.label,'VFR FORECAST');
+ assert.equal(cold.stamp,'08 DEC 06:00L');
+ const [at]=rows('2026-12-08T12:00Z');
+ assert.equal(at.label,'VFR CONTINUES');
+ assert.equal(at.stamp,'08 DEC 06:00L');
+ const hazardous={...next,raw:next.raw.replace('P6SM SCT250','2SM TSRA OVC008')};
+ assert.ok(rows('2026-12-08T11:48Z',prior,hazardous).some(r=>r.codes.includes('TSRA')&&r.start===now('2026-12-08T12:00Z')));
+ const priorHazard={...prior,raw:prior.raw.replace('P6SM SKC','P6SM SKC TEMPO 0810/0814 2SM TSRA OVC008')};
+ assert.ok(rows('2026-12-08T11:48Z',priorHazard).some(r=>r.codes.includes('TSRA')&&r.until===now('2026-12-08T12:00Z')));
+ const gap={...prior,raw:prior.raw.replace('0806/0912','0806/0811').split(' FM')[0]};
+ assert.equal(rows('2026-12-08T11:48Z',gap)[0].label,'VFR FORECAST');
+ assert.equal(futureWxTimeline({...next,raw:'TAF AMD KMEM 081136Z 0812/0918 CNL'},prior,now('2026-12-08T11:48Z')),null);
 });
