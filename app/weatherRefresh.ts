@@ -6,6 +6,7 @@ import { mergeRunwayOperations, restoreRunwayOperations, type RunwayOperationsSn
 import type { Weather, WeatherFetchResult } from "./weatherTypes";
 
 export type MetarFreshness = { state:"CURRENT"|"STALE"|"UNAVAILABLE"; ageMinutes:number|null };
+export const OUT_OF_ORDER_TAF = "RETAINED OLDER ISSUE REJECTED";
 export type TafFreshness = "CURRENT"|"PENDING"|"EXPIRED"|"UNAVAILABLE";
 export type TafTimes = { issueIso:string|null; validStartIso:string|null; validEndIso:string|null };
 export type RefreshReason = "initial"|"interval"|"focus"|"visible"|"pageshow"|"online"|"superseded";
@@ -135,6 +136,14 @@ function rematchPrecipitation(rows:Weather["forecast"], samples:Weather["forecas
   return rows.map((row,index)=>({...row,...matchPeriodPrecipitation(row.iso,rows[index+1]?.iso??null,samples,{now})}));
 }
 
+const isTerminalTaf=(raw:string|null|undefined)=>/\b(?:CNL|NIL)\b/i.test(raw??"");
+
+function tafRevisionRank(raw:string|null|undefined):number {
+  if(isTerminalTaf(raw))return 3;
+  if(/\bCOR\b/i.test(raw??""))return 2;
+  return /\bAMD\b/i.test(raw??"")?1:0;
+}
+
 export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weather {
   const incomingForecast=result.weather.forecast;
   const merged={...previous,...result.weather,rvrObservations:result.feedReached?result.weather.rvrObservations:undefined,currentOpsWeather:result.feedReached?result.weather.currentOpsWeather:null};
@@ -154,25 +163,41 @@ export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weathe
   if((!result.metarValid||olderObservation)&&validDate(previous.metarObsIso)) preserve(merged,previous,METAR_KEYS);
   if(!result.windValid&&isCurrentObservedWind(previous.currentWind,result.weather.lastRefreshAttemptIso)) merged.currentWind=previous.currentWind;
   if(!result.feedReached) merged.currentLightning={...result.weather.currentLightning,isStale:false,isUnavailable:true};
-  if(!result.tafValid&&validDate(previous.tafValidEndIso)&&!(/\b(?:CNL|NIL)\b/.test(result.weather.rawTaf||""))) {
+  const terminal=isTerminalTaf(result.weather.rawTaf);
+  const previousTerminal=isTerminalTaf(previous.rawTaf);
+  const priorIssue=Date.parse(previous.tafIssueIso??""), incomingIssue=Date.parse(result.weather.tafIssueIso??"");
+  // A delayed feed snapshot cannot undo a newer issue, or undo a correction
+  // with the original report carrying the same issue timestamp.
+  const outOfOrder=(result.tafValid||terminal)&&!!previous.rawTaf&&
+    Number.isFinite(priorIssue)&&Number.isFinite(incomingIssue)&&
+    (incomingIssue<priorIssue||(incomingIssue===priorIssue&&
+      tafRevisionRank(result.weather.rawTaf)<tafRevisionRank(previous.rawTaf)));
+  const acceptTaf=result.tafValid&&!outOfOrder&&!terminal;
+  if(outOfOrder||(!acceptTaf&&!terminal&&(validDate(previous.tafValidEndIso)||previousTerminal))) {
     preserve(merged,previous,TAF_KEYS);
-    const samples=result.modelValid?incomingForecast:[];
-    merged.forecast=rematchPrecipitation(previous.forecast,samples,result);
+    merged.forecast=rematchPrecipitation(previous.forecast,result.modelValid?incomingForecast:[],result);
+    // Do not promote a forecast alert derived from the rejected TAF. The
+    // METAR/ATIS and observation alerts from this fetch are independent.
+    if(outOfOrder)merged.tafFetchStatus=OUT_OF_ORDER_TAF;
   }
-  if(/\b(?:CNL|NIL)\b/i.test(result.weather.rawTaf??"")) merged.priorFutureWxTaf=null;
-  else if(result.tafValid){
+  if(!outOfOrder&&terminal) {
+    merged.priorFutureWxTaf=null;
+    // Preserve the issue of the withdrawal even without a validity group.
+    // There must be no TAF-derived rows until a newer issue is received.
+    merged.forecast=incomingForecast.filter(row=>row.source==="MODEL");
+    merged.tafHazards=[];
+  } else if(acceptTaf){
     const current=futureWxTaf(merged.rawTaf,merged.tafIssueIso);
     const last=futureWxTaf(previous.rawTaf,previous.tafIssueIso);
     merged.priorFutureWxTaf=current?.raw===last?.raw
       ? previous.priorFutureWxTaf??null
       : retainPriorFutureWxTaf(current,[last,previous.priorFutureWxTaf]);
+    if(!incomingForecast.length&&previous.forecast.length&&!previousTerminal) {
+      merged.forecast=rematchPrecipitation(previous.forecast,[],result);
+    }
   }
-  if(result.tafValid&&!result.weather.forecast.length&&previous.forecast.length) {
-    merged.forecast=rematchPrecipitation(previous.forecast,[],result);
-  }
-  // Retained/cloud-only rows are useful, but stale forecast wind must never masquerade
-  // as a freshly fetched prevailing TAF. A new TAF re-establishes it atomically.
-  if(!result.tafValid||!result.weather.forecast.length) merged.forecast=merged.forecast.map(row=>({...row,forecastWind:null}));
+  // Retained rows must not masquerade as fresh forecast winds.
+  if(!acceptTaf||!incomingForecast.length) merged.forecast=merged.forecast.map(row=>({...row,forecastWind:null}));
   if(result.weather.birdRisk==="UNAVAILABLE"&&previous.birdRisk!=="UNAVAILABLE") preserve(merged,previous,["birdRisk","birdBasis","birdUpdated"]);
   return merged;
 }
@@ -303,7 +328,7 @@ export function restoreWeatherCache(raw:string|null, displayNow: Date):Weather|n
     const today = `${p.year}-${p.month.padStart(2,"0")}-${p.day.padStart(2,"0")}`;
     
     // Keep both validations: TAF iso times must exist, and solarDays must match current authoritative date.
-    if (!w.tafValidStartIso || !w.tafValidEndIso) return null;
+    if ((!w.tafValidStartIso || !w.tafValidEndIso)&&!(isTerminalTaf(w.rawTaf)&&validDate(w.tafIssueIso))) return null;
     if (w.solarDays && w.solarDays.length > 0 && w.solarDays[0].date !== today) return null;
     
     const migrated=migrateLegacyCache(parsed.weather as Record<string,unknown>,version);

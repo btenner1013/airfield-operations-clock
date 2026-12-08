@@ -380,3 +380,30 @@ test('TAF handoff survives repeat polls and cache, but not an explicit cancellat
  const cancelled=mergeWeather(pending,{...result,weather:{...next,rawTaf:'TAF AMD KMEM 201145Z 2012/2118 CNL'},tafValid:false});
  assert.equal(cancelled.priorFutureWxTaf,null);
 });
+
+test("late TAF polls cannot replace the newer issue, its horizon, or a same-time correction",()=>{
+  const current=weather({rawTaf:"TAF KMEM 201136Z 2012/2118 35003KT P6SM SCT250",tafIssueIso:"2026-07-20T11:36:00Z",
+    tafValidStartIso:"2026-07-20T12:00:00Z",tafValidEndIso:"2026-07-21T18:00:00Z",tafHazards:[],priorFutureWxTaf:{raw:"previous",issueIso:iso}});
+  const older=weather({rawTaf:"TAF KMEM 200500Z 2006/2112 18006KT P6SM SKC",metarObsIso:"2026-07-20T06:05:00Z"});
+  const result=(w,tafValid=true)=>({weather:w,tafValid,metarValid:true,modelValid:true,windValid:true,feedReached:true});
+  const retained=mergeWeather(current,result(older));
+  assert.equal(retained.rawTaf,current.rawTaf);
+  assert.equal(retained.tafValidEndIso,current.tafValidEndIso);
+  assert.equal(retained.priorFutureWxTaf,current.priorFutureWxTaf);
+  assert.equal(retained.metarObsIso,older.metarObsIso);
+  assert.match(retained.tafFetchStatus,/RETAINED/);
+  const correction={...current,rawTaf:"TAF COR KMEM 201136Z 2012/2118 35003KT 2SM OVC008"};
+  assert.equal(mergeWeather(current,result(correction)).rawTaf,correction.rawTaf);
+  assert.equal(mergeWeather(correction,result(current)).rawTaf,correction.rawTaf);
+  const oldCancel={...older,rawTaf:"TAF AMD KMEM 200500Z 2006/2112 CNL"};
+  assert.equal(mergeWeather(current,result(oldCancel,false)).rawTaf,current.rawTaf);
+  const withdrawal={...current,rawTaf:"TAF KMEM 201200Z NIL",tafIssueIso:"2026-07-20T12:00:00Z",tafValidStartIso:null,tafValidEndIso:null};
+  const cancelled=mergeWeather(correction,result(withdrawal,false));
+  assert.equal(cancelled.rawTaf,withdrawal.rawTaf);
+  assert.equal(cancelled.priorFutureWxTaf,null);
+  assert.deepEqual(cancelled.forecast,[]);
+  const reboot=restoreWeatherCache(serializeWeatherCache(cancelled,iso),new Date());
+  assert.equal(mergeWeather(reboot,result(current)).rawTaf,withdrawal.rawTaf);
+  const resumed={...current,rawTaf:"TAF AMD KMEM 201210Z 2012/2118 35003KT 2SM OVC008",tafIssueIso:"2026-07-20T12:10:00Z"};
+  assert.equal(mergeWeather(cancelled,result(resumed)).rawTaf,resumed.rawTaf);
+});
