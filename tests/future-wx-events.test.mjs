@@ -60,8 +60,8 @@ test('quiet VFR without an available observation is a forecast, not a claim of c
   assert.equal(rows.length,1);
   assert.equal(rows[0].label,'VFR FORECAST');
   assert.equal(rows[0].detail,'No significant weather');
-  assert.equal(rows[0].stamp,'03:00z–03:00z');
-  assert.equal(rows[0].stampNote,'THRU 04 DEC');
+  assert.equal(rows[0].stamp,'03 DEC 03:00z');
+  assert.equal(rows[0].stampNote,'TO 04 DEC 06:00z');
  }
 });
 test('mixed and thunder intensity stay readable and never rate the storm by rain intensity',()=>{
@@ -315,13 +315,37 @@ test('quiet forecast uses a Memphis range through expiration, with the ending lo
  const taf=parseStructuredTaf('TAF KMEM 082334Z 0900/0912 16006KT P6SM SCT075 FM090400 22006KT P6SM SCT090',new Date(n));
  const obs={available:true,category:'VFR',codes:[]};
  const {rows:[r]}=buildFutureWxEvents(taf,n,obs,[],'America/Chicago');
- assert.equal(r.stamp,'18:30L–06:00L');
- assert.equal(r.stampNote,'THRU 09 DEC');
+ assert.equal(r.stamp,'08 DEC 18:30L');
+ assert.equal(r.stampNote,'TO 09 DEC 06:00L');
  assert.equal(r.until,now('2026-12-09T12:00Z'));
  assert.equal(r.start,n);
  assert.equal(buildFutureWxEvents(taf,r.until,obs).empty,'FORECAST UNAVAILABLE');
  const withGap={...taf,prevailing:[taf.prevailing[0]]};
  assert.equal(buildFutureWxEvents(withGap,n,obs).rows.length,0);
+});
+
+test('quiet 30-hour KMEM TAF runs to Memphis midnight, not 24 hours ahead',()=>{
+ const n=now('2026-12-08T00:56Z');
+ const obs={available:true,category:'VFR',codes:[]};
+ const taf='TAF KMEM 072320Z 0800/0906 02004KT P6SM SKC FM081500 03004KT P6SM SCT250 FM090000 06004KT P6SM BKN250';
+ const preview=(tail='')=>buildFutureWxEvents(parseStructuredTaf(taf+tail,new Date(n)),n,obs,[],'America/Chicago').rows[0];
+ assert.equal(preview().stamp,'07 DEC 18:56L');
+ assert.equal(preview().stampNote,'TO 09 DEC 00:00L');
+ assert.equal(preview().until,now('2026-12-09T06:00Z'));
+ assert.equal(preview(' PROB30 0903/0906 3SM TSRA').until,n+24*3600000);
+ assert.equal(preview(' FM090200 06004KT 2SM BR OVC008').until,n+24*3600000);
+});
+
+test('0255Z KMEM TAF uses validity end, not FM090000 or a rolling 24 hours',()=>{
+ const n=now('2026-12-08T03:28Z');
+ const taf=parseStructuredTaf('TAF KMEM 080255Z 0803/0906 02004KT P6SM SKC FM081500 03004KT P6SM SCT250 FM090000 06004KT P6SM BKN250',new Date(n));
+ const obs={available:true,category:'VFR',codes:[]};
+ const get=(t)=>buildFutureWxEvents(taf,t,obs,[],'America/Chicago').rows[0];
+ const r=get(n);
+ assert.equal(r.stamp,'07 DEC 21:28L');
+ assert.equal(r.stampNote,'TO 09 DEC 00:00L');
+ assert.equal(r.until,now('2026-12-09T06:00Z'));
+ assert.equal(get(n+60000).until,r.until);
 });
 
 test('quiet tile cannot hide tempo, probability, shear, or observed-versus-forecast disagreement',()=>{

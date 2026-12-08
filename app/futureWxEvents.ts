@@ -304,30 +304,35 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     ?activeForecastCategory+" NOT OBSERVED":null;
   const recoveryStatus=currentBelowVfr?[missed,nextVfr?null:missed?"NO NEW VFR ETA":"NO VFR ETA"].filter(Boolean).join(" · "):"";
   if(chosen.length||recoveryStatus)return {rows:chosen,empty:null,...(recoveryStatus?{recoveryStatus}:{})};
-  const remaining=prevailing.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon);
   // No quiet tile can cover a gap, hide a conditional hazard, or imply
   // that a restrictive observation has already improved.
-  let covered=now;
-  const quiet=now>=validStart&&remaining.length>0&&remaining.every(p=>{
-    const from=Date.parse(p.fromIso), to=Date.parse(p.toIso);
-    if(!Number.isFinite(from)||!Number.isFinite(to)||from>covered||
-      quality(p.weather,p.raw)!=="VFR"||p.weather.codes.length||llws(p.raw)||
-      windHeadline(windAt(Math.max(from,now))??parseForecastWindToken(p.raw)))return false;
-    covered=Math.max(covered,to);
-    return true;
-  })&&covered>=horizon&&!boardTop&&
-    !windHeadline(observed.available?observed.wind??null:null)&&!(observed.available&&observed.codes.some(c=>!lesser(c)))&&
-    timeline.overlays.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<horizon).every(p=>
-      !p.weather.codes.length&&!llws(p.raw)&&!windHeadline(parseForecastWindToken(p.raw))&&
-      (p.weather.visibilitySm===null||(visForCategory(p.raw,p.weather.visibilitySm)??0)>5)&&
-      (!p.weather.ceilingCoverage||(p.weather.ceilingFt??0)>3000));
-  if(quiet) {
-    const end=forecastTimeParts(horizon,timeZone), start=forecastTimeParts(now,timeZone);
+  const isQuietThrough=(endTime:number)=>{
+    let covered=now;
+    const remaining=prevailing.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<endTime);
+    return now>=validStart&&remaining.length>0&&remaining.every(p=>{
+      const from=Date.parse(p.fromIso), to=Date.parse(p.toIso);
+      if(!Number.isFinite(from)||!Number.isFinite(to)||from>covered||
+        quality(p.weather,p.raw)!=="VFR"||p.weather.codes.length||llws(p.raw)||
+        windHeadline(windAt(Math.max(from,now))??parseForecastWindToken(p.raw)))return false;
+      covered=Math.max(covered,to);
+      return true;
+    })&&covered>=endTime&&!boardTop&&
+      !windHeadline(observed.available?observed.wind??null:null)&&!(observed.available&&observed.codes.some(c=>!lesser(c)))&&
+      timeline.overlays.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<endTime).every(p=>
+        !p.weather.codes.length&&!llws(p.raw)&&!windHeadline(parseForecastWindToken(p.raw))&&
+        (p.weather.visibilitySm===null||(visForCategory(p.raw,p.weather.visibilitySm)??0)>5)&&
+        (!p.weather.ceilingCoverage||(p.weather.ceilingFt??0)>3000));
+  };
+  // A quiet summary can reach TAF expiry if the entire remainder is quiet.
+  const quietEnd=isQuietThrough(validEnd)?validEnd:horizon<validEnd&&isQuietThrough(horizon)?horizon:null;
+  if(quietEnd!==null) {
+    const end=forecastTimeParts(quietEnd,timeZone), start=forecastTimeParts(now,timeZone);
     const zoneChanged=start.timeZoneName!==end.timeZoneName;
     const time=(p:typeof end)=>p.hour+":"+p.minute+(timeZone==="UTC"?"z":zoneChanged?" "+p.timeZoneName:"L");
     const crossesDate=start.year!==end.year||start.month!==end.month||start.day!==end.day;
-    return {rows:[{id:"quiet",quietSummary:true,start:now,until:horizon,stamp:time(start)+"–"+time(end),
-      stampNote:crossesDate?"THRU "+end.day+" "+end.month.toUpperCase():undefined,
+    const dated=(p:typeof end)=>p.day+" "+p.month.toUpperCase()+" "+time(p);
+    return {rows:[{id:"quiet",quietSummary:true,start:now,until:quietEnd,stamp:crossesDate?dated(start):time(start)+"–"+time(end),
+      stampNote:crossesDate?"TO "+dated(end):undefined,
       label:currentVfr?"VFR CONTINUES":"VFR FORECAST",
       detail:"No significant weather",tone:"green",codes:[],theme:"clear",windIcon:false}],empty:null};
   }
