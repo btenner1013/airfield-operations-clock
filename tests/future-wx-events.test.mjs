@@ -40,7 +40,7 @@ test('the reported KMEM 19:00 local tile calls 22-kt gusts gusty winds',()=>{
  const n=Date.parse('2026-12-06T22:00Z');
  const taf='TAF KMEM 062041Z 0621/0724 22011G23KT P6SM SCT100 FM070100 27013G22KT P6SM SKC FM070400 32015G22KT P6SM BKN022 FM070800 35013G20KT P6SM BKN018 FM071300 01011KT P6SM SKC';
  const rows=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,category:'VFR',codes:[]},[],'America/Chicago').rows;
- assert.deepEqual(rows.map(r=>[r.stamp,r.label]),[['19:00L','GUSTY WINDS'],['22:00L','MVFR CEILING']]);
+ assert.deepEqual(rows.map(r=>[r.stamp,r.label]),[['19:00L','GUSTY WINDS'],['06 DEC 22:00L–07 DEC 02:00L','MVFR CEILING + GUSTY WINDS']]);
  assert.equal(rows[0].windLabel,'270 @ 13 G22 kts');
  assert.equal(rows[0].windIcon,true);
 });
@@ -465,4 +465,21 @@ test('KMEM early TAF handoff keeps VFR, then switches to the new expiry on time'
  const gap={...prior,raw:prior.raw.replace('0806/0912','0806/0811').split(' FM')[0]};
  assert.equal(rows('2026-12-08T11:48Z',gap)[0].label,'VFR FORECAST');
  assert.equal(futureWxTimeline({...next,raw:'TAF AMD KMEM 081136Z 0812/0918 CNL'},prior,now('2026-12-08T11:48Z')),null);
+});
+
+test('KMEM Dec 9 forecast combines the ceiling and gusts and shows VFR recovery with continued gusts',()=>{
+ const taf='TAF KMEM 091739Z 0918/1024 23006KT P6SM FEW100 BKN150 FM100200 22004KT P6SM FEW200 FM101400 27015G25KT P6SM BKN025 FM101900 29015G30KT P6SM BKN040 FM102200 30015G30KT P6SM FEW050 SCT150';
+ const rowsAt=time=>{
+   const n=now(time);
+   return buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,category:'VFR',codes:[]},[],'America/Chicago').rows;
+ };
+ const early=rowsAt('2026-12-09T18:00Z');
+ assert.deepEqual(early.map(r=>r.label),['MVFR CEILING + GUSTY WINDS']);
+ const rows=rowsAt('2026-12-09T19:01Z');
+ assert.deepEqual(rows.map(r=>r.label),['MVFR CEILING + GUSTY WINDS','VFR RETURNS + GUSTY WINDS']);
+ assert.deepEqual(rows.map(r=>r.stamp),['10 DEC 08:00L–13:00L','10 DEC 13:00L']);
+ assert.deepEqual(rows.map(r=>r.windLabel),['270 @ 15 G25 kts','290 @ 15 G30 kts']);
+ assert.deepEqual(rows.map(r=>r.detail),['CIG 2,500 FT · VIS >6 SM','CIG 4,000 FT · VIS >6 SM']);
+ assert.deepEqual(rows.map(r=>r.tone),['blue','green']);
+ assert.deepEqual(rows.map(r=>r.windIcon),[true,true]);
 });

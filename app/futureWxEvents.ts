@@ -175,7 +175,9 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       ? rank[category]>=1&&rank[category]>rank[observed.category] : rank[category]>=2;
     // A new ETA requires a future prevailing transition, not the already-valid
     // forecast or a conditional (TEMPO/PROB) window.
-    const recoveryCategory=!active&&!overlay&&!currentVfr&&category!=="UNAVAILABLE"&&(
+    const forecastReturnWithWind=!active&&!overlay&&category==="VFR"&&rank[prevCat]>=1&&
+      !!windTitle&&!!windHeadline(windAt(start-1))&&!codes.length&&!lowShear&&!stormEnds;
+    const recoveryCategory=!active&&!overlay&&(!currentVfr||forecastReturnWithWind)&&category!=="UNAVAILABLE"&&(
       (prior&&rank[prevCat]>rank[category]&&(category==="VFR"||currentBelowVfr&&rank[category]<observedRank))||
       (!prior&&currentBelowVfr&&rank[category]<observedRank)
     )?category:undefined;
@@ -201,7 +203,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const nests=tempoParents.has(p.id);
     const anchors=[...tempoParents.values()].includes(p.id);
     if(!include&&!nests&&!anchors)continue;
-    const improvementLabel=recoveryCategory?recoveryCategory+" EXPECTED":"";
+    const improvementLabel=forecastReturnWithWind?"VFR RETURNS":recoveryCategory?recoveryCategory+" EXPECTED":"";
     const recovery=recoveryCategory==="VFR";
     const high=codes.some(severe)||(wind?.gustKt??0)>=40||windTitle==="HIGH WINDS"||lowShear;
     const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"?"blue":displayWindChange?"amber":"neutral";
@@ -211,9 +213,12 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const restriction=limitingMetrics.length?category+" "+limitingMetrics.join(" & "):"";
     const stormEndHeadline=endsLabel&&!codes.length&&!lowShear;
     const headlineQualifier=improvementLabel||restriction;
-    const label=stormEndHeadline?[endsLabel,headlineQualifier].filter(Boolean).join(" · "):codes.length?futureWxLabel(boardMatch?boardTop!.codes:codes):
+    const primaryLabel=stormEndHeadline?[endsLabel,headlineQualifier].filter(Boolean).join(" · "):codes.length?futureWxLabel(boardMatch?boardTop!.codes:codes):
       lowShear?"LOW-LEVEL WIND SHEAR":improvementLabel||restriction||
       (visDrop?"VISIBILITY CHANGE":ceilingDrop?"CEILING CHANGE":displayWindChange?windTitle:"");
+    const combineWind=!!windTitle&&!codes.length&&!lowShear&&!stormEndHeadline&&
+      (!!restriction||forecastReturnWithWind);
+    const label=combineWind?primaryLabel+" + "+windTitle:primaryLabel;
     if(!label)continue;
     const detail:string[]=[];
     if(p.weather.probability!==null)detail.push("PROB"+p.weather.probability);
@@ -223,12 +228,12 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     // Do not borrow the prevailing surface wind for a conditional forecast.
     const windLabel=wind?windText(wind):"";
     if(endsLabel&&!stormEndHeadline)detail.push(endsLabel);
-    if(improvementLabel&&label!==improvementLabel&&!stormEndHeadline)detail.push(improvementLabel);
-    else if(!improvementLabel&&rank[category]>=1&&label!==restriction&&!(stormEndHeadline&&restriction))detail.push(category);
+    if(improvementLabel&&primaryLabel!==improvementLabel&&!stormEndHeadline)detail.push(improvementLabel);
+    else if(!improvementLabel&&rank[category]>=1&&primaryLabel!==restriction&&!(stormEndHeadline&&restriction))detail.push(category);
     detail.push(...metrics.map(metric=>metric.text));
-    rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)?end:undefined,timeZone),probability:p.weather.probability??undefined,
+    rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)||combineWind&&!!restriction?end:undefined,timeZone),probability:p.weather.probability??undefined,
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
-      theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:!!windTitle&&label===windTitle,
+      theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:!!windTitle&&(label===windTitle||combineWind),
       conditional:overlay,temporary:p.weather.temporary,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:!!windTitle});
   }
   // Keep a fog TEMPO with its baseline rather than taking a second tile.
