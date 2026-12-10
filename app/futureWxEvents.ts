@@ -169,7 +169,11 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const stormEnds=!active&&!overlay&&!!prior?.codes.some(thunder)&&!codes.some(thunder)&&
       !timeline.overlays.some(group=>isTafPeriodActive(group,start)&&group.weather.codes.some(thunder));
     const endsLabel=stormEnds?(prior!.codes.some(code=>/^[+-]?TS/.test(code))?"TSTMS END":"VICINITY TSTMS END"):"";
-    const activeWindChange=active&&!overlay&&!!observed.wind&&windHazardIncreases(observed.wind,wind);
+    // An MVFR-to-VFR handoff does not end an already-previewed wind hazard.
+    // Keep that gust forecast even while a current surface wind is unavailable.
+    const retainHandoffWind=category==="VFR"&&rank[prevCat]>=1&&!!windHeadline(windAt(start-1));
+    const activeWindChange=active&&!overlay&&(!!observed.wind||retainHandoffWind)&&
+      windHazardIncreases(observed.wind??null,wind);
     const displayWindChange=active&&!overlay?activeWindChange:windIncrease||upcomingWindPreview;
     const moreRestrictiveThanObserved=observed.available&&observed.category&&observed.category!=="UNAVAILABLE"
       ? rank[category]>=1&&rank[category]>rank[observed.category] : rank[category]>=2;

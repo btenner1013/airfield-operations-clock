@@ -497,3 +497,31 @@ test('Dec 10 rollover keeps forecast MVFR visible and labels VFR as forecast unt
  }
  assert.equal(rowsAt('2026-12-10T17:16Z',true,'MVFR').at(-1).label,'VFR RETURNS + GUSTY WINDS');
 });
+
+test('KMEM Dec 10 keeps unobserved gusts visible across the 22Z handoff and clears them at 01Z',()=>{
+ const taf='TAF KMEM 101720Z 1018/1124 30016G24KT P6SM BKN030 FM102200 30014G20KT P6SM SCT035 FM110100 30008KT P6SM SKC FM110500 28004KT P6SM SKC FM111500 20006KT P6SM SKC';
+ const eventAt=(time,observation)=>{
+  const n=now(time);
+  return buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,observation,[],'America/Chicago');
+ };
+ const stale={available:false,codes:[]};
+ const fresh={available:true,category:'VFR',codes:[]};
+ const wind=(speedKt,gustKt)=>({directionType:'fixed',directionDegrees:300,speedKt,gustKt});
+ const at='2026-12-10T22:00Z';
+ for(const obs of [stale,fresh,{...fresh,wind:wind(13,null)},{...fresh,wind:wind(13,19)}]){
+  const result=eventAt(at,obs);
+  assert.deepEqual(result.rows.map(r=>[r.stamp,r.label,r.windLabel]),[['16:00L–19:00L','GUSTY WINDS','300 @ 14 G20 kts']]);
+  assert.equal(result.empty,null);
+ }
+ for(const gust of [20,25]){
+  const result=eventAt(at,{...fresh,wind:wind(14,gust)});
+  assert.equal(result.rows.some(r=>r.label.includes('GUSTY WINDS')),false);
+ }
+ const prior=eventAt('2026-12-10T21:59Z',fresh);
+ assert.deepEqual(prior.rows.map(r=>r.label),['MVFR CEILING + GUSTY WINDS','VFR FORECAST + GUSTY WINDS']);
+ for(const [obs,label] of [[stale,'VFR FORECAST'],[{...fresh,wind:wind(8,null)},'VFR CONTINUES']]){
+  const result=eventAt('2026-12-11T01:00Z',obs);
+  assert.deepEqual(result.rows.map(r=>r.label),[label]);
+  assert.equal(result.rows[0].until,now('2026-12-12T00:00Z'));
+ }
+});
