@@ -173,10 +173,17 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const displayWindChange=active&&!overlay?activeWindChange:windIncrease||upcomingWindPreview;
     const moreRestrictiveThanObserved=observed.available&&observed.category&&observed.category!=="UNAVAILABLE"
       ? rank[category]>=1&&rank[category]>rank[observed.category] : rank[category]>=2;
+    const retainUnconfirmedWindDip=active&&!overlay&&category==="MVFR"&&!!windTitle&&!codes.length&&!lowShear&&
+      (!observed.available||!observed.category||observed.category==="UNAVAILABLE")&&
+      !!firstUpcomingPrevailing&&Date.parse(firstUpcomingPrevailing.fromIso)===end&&end<horizon&&
+      quality(firstUpcomingPrevailing.weather,firstUpcomingPrevailing.raw)==="VFR"&&
+      !firstUpcomingPrevailing.weather.codes.length&&!llws(firstUpcomingPrevailing.raw)&&!!windHeadline(windAt(end));
     // A new ETA requires a future prevailing transition, not the already-valid
     // forecast or a conditional (TEMPO/PROB) window.
     const forecastReturnWithWind=!active&&!overlay&&category==="VFR"&&rank[prevCat]>=1&&
       !!windTitle&&!!windHeadline(windAt(start-1))&&!codes.length&&!lowShear&&!stormEnds;
+    // An elapsed forecast start is not proof the lower category occurred.
+    const unconfirmedActiveDip=forecastReturnWithWind&&!!base&&isTafPeriodActive(base,now)&&!currentBelowVfr;
     const recoveryCategory=!active&&!overlay&&(!currentVfr||forecastReturnWithWind)&&category!=="UNAVAILABLE"&&(
       (prior&&rank[prevCat]>rank[category]&&(category==="VFR"||currentBelowVfr&&rank[category]<observedRank))||
       (!prior&&currentBelowVfr&&rank[category]<observedRank)
@@ -185,7 +192,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       ? weatherChange||windIncrease||shearChange||categoryChange&&rank[category]>rank[prevCat]||ceilingDrop||visDrop
       : active
         ? sigWeather&&!observedOngoing || lowShear ||
-          moreRestrictiveThanObserved || activeWindChange
+          moreRestrictiveThanObserved || retainUnconfirmedWindDip || activeWindChange
         : weatherChange&&!observedOngoing || displayWindChange || shearChange || categoryChange || ceilingDrop || visDrop;
     const groupMatches=!boardTop?.group||
       (/^PROB(30|40)/.test(boardTop.group)?boardTop.group.startsWith("PROB"+p.weather.probability):
@@ -203,12 +210,12 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const nests=tempoParents.has(p.id);
     const anchors=[...tempoParents.values()].includes(p.id);
     if(!include&&!nests&&!anchors)continue;
-    const improvementLabel=forecastReturnWithWind?"VFR RETURNS":recoveryCategory?recoveryCategory+" EXPECTED":"";
+    const improvementLabel=forecastReturnWithWind?(unconfirmedActiveDip?"VFR FORECAST":"VFR RETURNS"):recoveryCategory?recoveryCategory+" EXPECTED":"";
     const recovery=recoveryCategory==="VFR";
     const high=codes.some(severe)||(wind?.gustKt??0)>=40||windTitle==="HIGH WINDS"||lowShear;
     const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"?"blue":displayWindChange?"amber":"neutral";
     const metrics=futureWxMetrics(rawVis,vis,w.ceilingFt,w.ceilingUnlimited);
-    const limitingMetrics=rank[category]>=1&&(categoryChange||ceilingDrop||visDrop||stormEnds||(active&&!overlay&&moreRestrictiveThanObserved))
+    const limitingMetrics=rank[category]>=1&&(categoryChange||ceilingDrop||visDrop||stormEnds||(active&&!overlay&&(moreRestrictiveThanObserved||retainUnconfirmedWindDip)))
       ?metrics.filter(metric=>metric.category===category).map(metric=>metric.kind==="CIG"?"CEILING":"VISIBILITY"):[];
     const restriction=limitingMetrics.length?category+" "+limitingMetrics.join(" & "):"";
     const stormEndHeadline=endsLabel&&!codes.length&&!lowShear;

@@ -483,3 +483,17 @@ test('KMEM Dec 9 forecast combines the ceiling and gusts and shows VFR recovery 
  assert.deepEqual(rows.map(r=>r.tone),['blue','green']);
  assert.deepEqual(rows.map(r=>r.windIcon),[true,true]);
 });
+
+test('Dec 10 rollover keeps forecast MVFR visible and labels VFR as forecast until a restriction is observed',()=>{
+ const taf='TAF KMEM 101457Z 1015/1118 25008KT P6SM FEW035 FEW080 FM101700 30018G27KT P6SM BKN027 FM102100 30015G23KT P6SM SCT035 FM110100 31008KT P6SM SKC FM110500 28004KT P6SM SKC FM111500 21006KT P6SM SKC';
+ const rowsAt=(time,available,category)=>{
+  const n=now(time);
+  return buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available,category,codes:[]},[],'America/Chicago').rows;
+ };
+ assert.deepEqual(rowsAt('2026-12-10T16:59Z',true,'VFR').map(r=>r.label),['MVFR CEILING + GUSTY WINDS','VFR RETURNS + GUSTY WINDS']);
+ for(const available of [true,false]){
+  const rows=rowsAt('2026-12-10T17:16Z',available,'VFR');
+  assert.deepEqual(rows.map(r=>[r.stamp,r.label]),[['11:00L–15:00L','MVFR CEILING + GUSTY WINDS'],['15:00L','VFR FORECAST + GUSTY WINDS']]);
+ }
+ assert.equal(rowsAt('2026-12-10T17:16Z',true,'MVFR').at(-1).label,'VFR RETURNS + GUSTY WINDS');
+});
