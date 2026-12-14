@@ -31,6 +31,7 @@ function forecastStamp(row:FutureWxEvent) {
 export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt,temperatureAt}:{
   rows:FutureWxEvent[]; empty:string|null; recoveryStatus?:string; retained:boolean; nightAt:(iso:string)=>boolean; temperatureAt:(row:FutureWxEvent)=>number|null
 }) {
+  const iconFor=(row:FutureWxEvent)=><WeatherIcon forecastShowerCloud condition={row.theme} codes={row.codes} night={nightAt(new Date(row.start).toISOString())}/>;
   const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0),0);
   return <article className="forecast-card panel future-wx-card">
     <div className="panel-title">
@@ -41,7 +42,7 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
       {rows.map(r=>{const estimate=temperatureAt(r), parts=detailParts(r);return <Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-quiet={r.quietSummary||undefined} data-board-hazard={r.boardTop||undefined}>
         {forecastStamp(r)}
         {!r.quietSummary&&<span className="future-wx-icon" aria-hidden="true">
-          {r.windIcon?<span className="future-wx-wind">💨</span>:<WeatherIcon forecastShowerCloud condition={r.theme} codes={r.codes} night={nightAt(new Date(r.start).toISOString())}/>}
+          {r.windIcon?<span className="future-wx-wind">💨</span>:iconFor(r)}
         </span>}
         <div className="future-wx-copy">
           <strong className="future-wx-event-name" title={r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?r.label:undefined}>{r.probability!==undefined?colorFlightCategory(r.label.replace(/^PSBL /,"")) :r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?"VICINITY TSTMS + LIGHT SHOWERS":colorFlightCategory(r.label)}</strong>
@@ -62,12 +63,12 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
         </strong>}
         {r.tempo?.map(t=><div className="future-wx-tempo" key={t.id}>
           {forecastStamp(t)}
-          <span className="future-wx-icon" aria-hidden="true"><WeatherIcon forecastShowerCloud condition={t.theme} codes={t.codes}/></span>
+          <span className="future-wx-icon" aria-hidden="true">{iconFor(t)}</span>
           <span className="future-wx-detail"><b>{t.label}</b>{t.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={t.windSignificant}>{t.windLabel}</span></>}{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
         </div>)}
         {r.chances?.map(chance=><div className="future-wx-tempo future-wx-chance" key={chance.id}>
           {forecastStamp(chance)}
-          <span className="future-wx-icon" aria-hidden="true"><WeatherIcon forecastShowerCloud condition={chance.theme} codes={chance.codes}/></span>
+          <span className="future-wx-icon" aria-hidden="true">{iconFor(chance)}</span>
           <span className="future-wx-detail"><b>{chance.label.replace(/^PSBL /,"")}</b>
             {chance.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
             {detailParts(chance).map((part,index)=>{

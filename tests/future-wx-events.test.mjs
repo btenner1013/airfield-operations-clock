@@ -573,3 +573,26 @@ test('a gust escalation does not displace an underway thunderstorm',()=>{
  assert.ok(rows[0].codes.includes('TSRA'));
  assert.equal(rows[2].label,'VFR EXPECTED');
 });
+
+test('KMEM midnight VFR recovery with SCT020 keeps its forecast time and uses partly-cloudy artwork',()=>{
+  const n=Date.parse('2026-12-14T18:18Z');
+  const raw='TAF KMEM 141734Z 1418/1524 35007KT 4SM -RA BR OVC005 FM142100 34014G23KT P6SM OVC007 FM150200 34011KT P6SM OVC010 FM150600 32005KT P6SM SCT020 FM151500 28008KT P6SM SCT035';
+  const observed={available:true,category:'IFR',codes:['-DZ','BR'],wind:{direction:330,speedKt:13,gustKt:22}};
+  const {rows}=buildFutureWxEvents(parseStructuredTaf(raw,new Date(n)),n,observed,[],'America/Chicago');
+  const recovery=rows.find(row=>row.recoveryCategory==='VFR');
+  assert.ok(recovery);
+  assert.equal(recovery.stamp,'15 DEC 00:00L');
+  assert.equal(recovery.label,'VFR EXPECTED');
+  assert.equal(recovery.theme,'partly-cloudy');
+  assert.deepEqual(recovery.codes,[]);
+});
+
+test('forecast recovery artwork distinguishes scattered and broken and does not override reported weather',()=>{
+  for(const [sky,theme] of [['FEW020','partly-cloudy'],['SCT020','partly-cloudy'],['BKN060','overcast'],['OVC060','overcast'],['SKC','clear']]){
+    const {rows}=talk('16006KT 4SM OVC006 FM030700 16006KT P6SM '+sky,undefined,{available:true,category:'IFR',codes:[]});
+    assert.equal(rows.find(row=>row.recoveryCategory==='VFR')?.theme,theme,sky);
+  }
+  const {rows}=talk('16006KT 4SM OVC006 FM030700 16006KT 6SM -SHRA SCT020',undefined,{available:true,category:'IFR',codes:[]});
+  const rainy=rows.find(row=>row.codes.includes('-SHRA'));
+  assert.equal(rainy?.theme,'rain');
+});

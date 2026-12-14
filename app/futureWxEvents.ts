@@ -252,7 +252,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     detail.push(...metrics.map(metric=>metric.text));
     rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)||combineWind&&!!restriction?end:undefined,timeZone),probability:p.weather.probability??undefined,
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
-      theme:codes.length?w.condition: w.skyCondition==="clear"?"clear":"overcast",windIcon:!!windTitle&&(label===windTitle||combineWind),
+      theme:codes.length?w.condition:w.skyCondition==="cloud-layer"?"partly-cloudy":w.skyCondition==="clear"?"clear":"overcast",windIcon:!!windTitle&&(label===windTitle||combineWind),
       conditional:overlay,temporary:p.weather.temporary,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:!!windTitle});
   }
   // Keep a fog TEMPO with its baseline rather than taking a second tile.
