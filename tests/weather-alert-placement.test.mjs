@@ -119,7 +119,7 @@ test("non-rain phenomena use the supplied plain label without repeating dual-sou
  const metar={...rain,code:"BR",displayText:"🌫️ BR METAR",label:"MIST / MIST",forecastTiming:"through 04 NOV 1000Z"};
  const r=routed(metar,null,{text:metar.displayText}).current[0];
  assert.equal(r.observationSource,"METAR");
- assert.equal(r.presentationText,"BR NOW");
+ assert.equal(r.presentationText,"MIST NOW");
  const ash={...rain,code:"VA/TSRA",displayText:"🌋 VA / TSRA METAR",label:"VOLCANIC ASH / THUNDERSTORM RAIN"};
  assert.equal(routed(ash,null,{text:ash.displayText}).current[0].presentationText,"VA / TSRA NOW");
 });
@@ -134,4 +134,15 @@ test("NOW requires a fresh structured on-field report, not vicinity, stale, or l
  const showers={...atis,code:"VCSH",label:"SHOWERS VICINITY",displayText:"VCSH ATIS"};
  assert.equal(routed(showers,null,{text:showers.displayText}).current[0].presentationText,"SHOWERS VICINITY");
  assert.doesNotMatch(routed(null,null,{text:"FOG ATIS"}).current[0].presentationText,/ NOW/);
+});
+
+test("a current alert preserves the same report’s drizzle and mist, not another source or remarks", () => {
+ const atis={...rain,code:"BR",displayText:"🌫️ BR ATIS",label:"MIST",sources:["ATIS","METAR"]};
+ const resolve=(rawAtis, c={})=>routed(atis,null,{text:atis.displayText},{...context,rawAtis,...c}).current[0];
+ const stamp=new Date(context.atisObservedAt).toISOString().slice(11,16).replace(":","");
+ assert.equal(resolve(`MEM ATIS INFO E ${stamp}Z SPECIAL. 35007KT 2 1/2SM -DZ BR OVC005 07/07 A2967`).presentationText,"LT DRIZZLE + MIST NOW");
+ assert.equal(resolve(`MEM ATIS INFO E ${stamp}Z. 35007KT BR OVC005 RMK -DZ`,{rawMetar:"SPECI KMEM 032226Z 35007KT -DZ BR OVC005"}).presentationText,"MIST NOW");
+ const retained=resolve(`MEM ATIS INFO E ${stamp}Z. 35007KT +DZ BR OVC005`,{retained:true});
+ assert.equal(retained.presentationText,"HVY DRIZZLE + MIST");
+ assert.equal(retained.stale,true);
 });

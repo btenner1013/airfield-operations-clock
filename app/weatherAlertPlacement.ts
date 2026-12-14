@@ -3,6 +3,7 @@ import { resolveWxAlertDisplay, type WxAlertDisplay, type WxAlertDisplayInput } 
 export type WeatherAlertScope = "current" | "forecast" | "unverified";
 export type WeatherAlertSourceContext = {
   retained?: boolean;
+  rawAtis?: string | null; rawMetar?: string | null;
   atisSourceIsCurrent?: boolean;
   metarObservedAt?: string | null; atisObservedAt?: string | null;
   metarStatus?: string | null; atisStatus?: string | null;
@@ -55,6 +56,20 @@ const currentPrecipLabels: Record<string, string> = {
   "-DZ": "LIGHT DRIZZLE", DZ: "DRIZZLE", "+DZ": "HEAVY DRIZZLE",
 };
 
+// Preserve drizzle and mist from the same selected observation, not remarks or a forecast.
+function observedDrizzleMistLabel(code: string, report: unknown, observedAt: unknown){
+  if(!/^(?:BR|[+-]?DZ)$/.test(code) || typeof report!=="string")return "";
+  const iso=typeof observedAt==="string"?observedAt.replace(" ","T"):"";
+  const stamp=iso.match(/^\d{4}-\d{2}-(\d{2})T(\d{2}):(\d{2})/);
+  if(!stamp)return "";
+  const body=report.toUpperCase().split(/\b(?:RMK|REMARKS|ILS|VISUAL|NOTICE|A\d{4}|Q\d{4})\b/)[0];
+  const heading=body.match(/^\s*(?:(?:METAR|SPECI)\s+)?(?:KMEM\s+|(?:K?MEM\s+)?(?:D-)?ATIS\s+INFO(?:RMATION)?\s+[A-Z]+\s+)(\d{4,6})Z\b/);
+  if(!heading||heading[1]!==stamp.slice(heading[1].length===4?2:1).join(""))return "";
+  const dz=body.match(/(?:^|\s)([+-]?DZ)(?=\s|$)/)?.[1];
+  if(!dz||!/(?:^|\s)BR(?=\s|$)/.test(body))return "";
+  return (dz==="-DZ"?"LT ":dz==="+DZ"?"HVY ":"")+"DRIZZLE + MIST";
+}
+
 function boardAlertText(alert: Record<string, unknown>, display: WxAlertDisplay, scope: WeatherAlertScope,
   obs: Pick<PlacedWeatherAlert, "sourceTime" | "stale" | "observationSource">, context: WeatherAlertSourceContext, nowMs: number): string {
   const body = display.text.replace(/\bTAF\b/gi, "").replace(/\s+/g, " ").trim().toUpperCase();
@@ -74,7 +89,9 @@ function boardAlertText(alert: Record<string, unknown>, display: WxAlertDisplay,
   const onField = observedCode && code.split("/").every(token => !/^[-+]?(?:VC|RE|LLWS)/.test(token));
   const now = onField && label && !obs.stale && text(status).toUpperCase() === "OK"
     && (!isAtis || context.atisSourceIsCurrent === true) && elapsed >= -5 && elapsed < (isAtis ? 60 : 75);
-  return now ? `${observedCode} NOW` : label;
+  const mixed = observedDrizzleMistLabel(code, isAtis ? context.rawAtis : context.rawMetar, obs.sourceTime);
+  const plain = mixed || ({BR:"MIST","-DZ":"LT DRIZZLE",DZ:"DRIZZLE","+DZ":"HVY DRIZZLE"} as Record<string,string>)[code];
+  return now ? `${plain || observedCode} NOW` : mixed || label;
 }
 
 /** Move already-selected Ops hazards; do not recalculate severity, source priority, or TAF windows.
