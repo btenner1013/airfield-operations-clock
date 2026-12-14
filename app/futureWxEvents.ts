@@ -42,12 +42,12 @@ const sameCodes=(a:string[],b:string[])=>[...a].sort().join(" ")===[...b].sort()
 const HIGH_WIND_KT=25, GUSTY_WIND_KT=20;
 const windHeadline=(w:ParsedForecastWind|null)=>!w?"":w.speedKt>=HIGH_WIND_KT?"HIGH WINDS":
   (w.gustKt??0)>=GUSTY_WIND_KT?"GUSTY WINDS":"";
-function windHazardIncreases(a:ParsedForecastWind|null,b:ParsedForecastWind|null) {
+function windHazardIncreases(a:ParsedForecastWind|null,b:ParsedForecastWind|null,gustStep=8) {
   if(!b||!windHeadline(b))return false;
   if(!a||!windHeadline(a))return true;
   const g=b.gustKt??0, old=a.gustKt??0;
   return (b.speedKt>=HIGH_WIND_KT&&(a.speedKt<HIGH_WIND_KT||b.speedKt-a.speedKt>=10)) ||
-    (g>=GUSTY_WIND_KT&&(old<GUSTY_WIND_KT||g-old>=8||old<40&&g>=40));
+    (g>=GUSTY_WIND_KT&&(old<GUSTY_WIND_KT||g-old>=gustStep||old<40&&g>=40));
 }
 const windText=(w:ParsedForecastWind)=>w.directionType==="calm"?"CALM WIND":
   (w.directionDegrees===null?"VRB":String(w.directionDegrees).padStart(3,"0"))+" @ "+
@@ -127,6 +127,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const candidates=[...prevailing,...timeline.overlays];
   const boardTop=boardForecastSelection(boardAlerts,now);
   const tempoParents=new Map<string,string>();
+  const gustEscalations=new Set<string>(), replaceableRecaps=new Set<string>();
   const fogCode=(c:string)=>/^(?:VC|MI|PR|BC|FZ)?FG$|^BR$/.test(c);
   for(const t of timeline.overlays) {
     if(!t.weather.temporary||t.weather.probability!==null||Date.parse(t.toIso)<=now||Date.parse(t.fromIso)>=horizon)continue;
@@ -150,7 +151,11 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const category=quality({...w,visibilitySm:vis},rawVis), prevCat=prior?quality(prior,base?.raw):"UNAVAILABLE";
     const wind=overlay?parseForecastWindToken(p.raw):windAt(Math.max(start,now));
     const windTitle=windHeadline(wind);
-    const windIncrease=windHazardIncreases(windAt(overlay?Math.max(start,now):start-1),wind);
+    const priorWind=windAt(overlay?Math.max(start,now):start-1);
+    // Compare forecast-to-forecast swings more closely than forecast-to-observation.
+    const gustEscalates=!overlay&&start>now&&
+      (priorWind?.gustKt??0)>=GUSTY_WIND_KT&&(wind?.gustKt??0)-(priorWind?.gustKt??0)>=5;
+    const windIncrease=windHazardIncreases(priorWind,wind)||gustEscalates;
     const upcomingWindPreview=!!windTitle&&!overlay&&p===firstUpcomingPrevailing;
     // U.S. non-convective LLWS is a prevailing forecast, not a TEMPO/PROB wind.
     const shear=overlay?null:llws(p.raw), prevShear=llws(base?.raw??"");
@@ -231,6 +236,9 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       (!!restriction||forecastReturnWithWind);
     const label=combineWind?primaryLabel+" + "+windTitle:primaryLabel;
     if(!label)continue;
+    if(gustEscalates)gustEscalations.add(p.id);
+    if(active&&!overlay&&currentBelowVfr&&sigWeather&&rank[category]>=1&&!moreRestrictiveThanObserved&&
+       !windTitle&&!lowShear&&!boardMatch&&!codes.some(severe))replaceableRecaps.add(p.id);
     const detail:string[]=[];
     if(p.weather.probability!==null)detail.push("PROB"+p.weather.probability);
     if(p.weather.temporary)detail.push("TEMPO");
@@ -257,10 +265,17 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     rows.splice(rows.indexOf(child),1);
   }
   // Keep a later-starting chance of thunderstorms within its prevailing
-  // vicinity-thunderstorm window, or a separate wind-shear window. Never fold across an FM boundary.
+  // vicinity-thunderstorm window or a wind-shear window. Same-start rain/mist
+  // can share a strengthening-wind tile. Never fold across an FM boundary.
   for(const child of [...rows]) {
-    if(child.probability===undefined||!child.codes.some(code=>/^[+-]?TS/.test(code)))continue;
-    const parent=rows.find(row=>!row.conditional&&(row.start<child.start||!!row.shearLabel&&row.start===child.start)&&row.until>=child.until&&(row.codes.includes("VCTS")||row.shearLabel));
+    if(child.probability===undefined)continue;
+    const thunderChance=child.codes.some(code=>/^[+-]?TS/.test(code));
+    const simpleRainChance=child.codes.some(code=>/^[+-]?(?:RA|SHRA)$/.test(code))&&
+      child.codes.every(code=>/^[+-]?(?:RA|SHRA)$|^BR$/.test(code))&&!child.windLabel;
+    const parent=rows.find(row=>!row.conditional&&row.until>=child.until&&(
+      thunderChance&&(row.start<child.start||!!row.shearLabel&&row.start===child.start)&&(row.codes.includes("VCTS")||row.shearLabel)||
+      simpleRainChance&&row.start===child.start&&gustEscalations.has(row.id)
+    ));
     if(!parent)continue;
     (parent.chances??=[]).push(child);
     parent.boardTop ||= child.boardTop;
@@ -314,6 +329,13 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     if(chosen.includes(row))continue;
     const replaced=chosen.map(r=>!mustKeep.includes(r)).lastIndexOf(true);
     if(replaced>=0)chosen[replaced]=row;
+  }
+  // With a full panel, trade an already-underway non-severe recap for a
+  // distinct upcoming gust escalation. Don't displace improvements or hazards.
+  for(const row of rows){
+    if(!gustEscalations.has(row.id)||chosen.includes(row))continue;
+    const recap=chosen.findIndex(r=>replaceableRecaps.has(r.id)&&!mustKeep.includes(r)&&!r.boardTop&&!r.tempo?.length&&!r.chances?.length);
+    if(recap>=0)chosen[recap]=row;
   }
   chosen.sort(byStart);
   const missed=currentBelowVfr&&activeForecastCategory!=="UNAVAILABLE"&&rank[activeForecastCategory]<observedRank

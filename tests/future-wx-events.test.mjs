@@ -552,3 +552,24 @@ test('out-of-window conditional VFR and a continuation of missed VFR never count
  assert.equal(run('08006KT 3SM OVC007 TEMPO 1504/1506 P6SM SKC').recoveryStatus,'NO VFR ETA');
  assert.equal(run('08006KT P6SM SCT007 FM150400 33007KT P6SM SCT005').recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
 });
+
+test('Dec 14 live TAF protects the 16:00 G25 increase and 21:00 VFR in three chronological tiles',()=>{
+ const n=Date.parse('2026-12-14T06:39Z');
+ const taf='TAF KMEM 140546Z 1406/1512 05006KT 4SM -RA BR BKN005 OVC010 FM140800 01009KT 3SM -RA BR OVC003 FM141800 33012G20KT 5SM -SHRA BR OVC005 FM142200 33015G25KT P6SM OVC005 PROB30 1422/1503 5SM -RA BR FM150300 33007KT P6SM SCT005 FM150900 30005KT P6SM SCT025 SCT250';
+ const result=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,category:'LIFR',codes:['RA','BR']},[],'America/Chicago');
+ assert.deepEqual(result.rows.map(r=>[new Date(r.start).toISOString(),r.windLabel]),[
+  ['2026-12-14T18:00:00.000Z','330 @ 12 G20 kts'],['2026-12-14T22:00:00.000Z','330 @ 15 G25 kts'],['2026-12-15T03:00:00.000Z','330 @ 07 kts']]);
+ const [,peak,recovery]=result.rows;
+ assert.equal(peak.chances.length,1);
+ assert.equal(peak.chances[0].probability,30);
+ assert.equal(peak.chances[0].stamp,'16:00L–21:00L');
+ assert.equal(peak.chances[0].windLabel,'');
+ assert.equal(recovery.label,'VFR EXPECTED');
+});
+
+test('a gust escalation does not displace an underway thunderstorm',()=>{
+ const rows=talk('04005KT 4SM TSRA OVC007 FM030800 33012G20KT 5SM -SHRA BR OVC005 FM031200 33015G25KT P6SM OVC005 FM031700 33007KT P6SM SCT005',undefined,{available:true,category:'LIFR',codes:['RA','BR']}).rows;
+ assert.equal(rows.length,3);
+ assert.ok(rows[0].codes.includes('TSRA'));
+ assert.equal(rows[2].label,'VFR EXPECTED');
+});
