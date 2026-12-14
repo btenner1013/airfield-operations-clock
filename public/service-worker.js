@@ -24,7 +24,8 @@ self.addEventListener("fetch",e=>{
   // Aviation weather is operational data, never a static asset. A failed network request must reach
   // the page as a failure so it can label feed health degraded while preserving its validated local
   // snapshot; the service worker must not silently substitute an old weather.json response.
-  if(url.hostname==="btenner1013.github.io"&&url.pathname==="/kmem-ops-board/weather.json"){
+  if(url.hostname==="btenner1013.github.io"&&url.pathname==="/kmem-ops-board/weather.json"||
+    url.hostname==="raw.githubusercontent.com"&&url.pathname==="/btenner1013/kmem-ops-board/main/weather.json"){
     e.respondWith(fetch(new Request(e.request,{cache:"no-store"})));
     return;
   }

@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import {
   classifyMetarFreshness,
   classifyTafFreshness,
   createRefreshCoordinator,
   installWeatherRefreshLifecycle,
   mergeWeather,
+  opsWeatherRegressed,
   parseMetarObservedAt,
   parseTafTimes,
   restoreRunwayOperationsCache,
@@ -15,8 +17,135 @@ import {
 } from "../app/weatherRefresh.ts";
 
 import { normalizeRunwayOperations, resolveRunwayOperations } from "../app/runwayOperations.ts";
+import { readOpsWeatherFeeds, restoreOpsWeatherSnapshot, selectOpsWeatherSnapshot } from "../app/opsWeatherFeed.ts";
+import { WEATHER_REPOSITORY_URL } from "../app/weather-snapshot.js";
+import { currentRvr, readRvrObservations } from "../app/runwayVisualRange.ts";
 
 const iso="2026-07-20T06:00:00.000Z";
+
+const pagesWeatherUrl="https://btenner1013.github.io/kmem-ops-board/weather.json";
+const replayNow=Date.parse("2026-12-05T13:08:00Z");
+const laggingWeather={
+  metar:"METAR KMEM 051250Z 00000KT 1/2SM R36L/1200V1500FT FG VV002 A3008",
+  metarObservedZ:"2026-12-05T12:50:00Z",metarFetchStatus:"OK",
+  atisText:"MEM ATIS INFO N 1254Z. 00000KT 1/8SM R36L/1000V1400FT FG VV001 A3010. ADVS YOU HAVE INFO N.",
+  atisObservedZ:"2026-12-05T12:54:00Z",atisReportIdentity:"N:1254Z",atisFetchStatus:"OK",atisSourceIsCurrent:true,
+  atisReportedLetter:"N",atisSelectedSource:"ATIS_INFO_API",
+  atisReportedArrRunways:"36R",atisReportedDepRunways:"36C",atisReportedClosedRunways:"NONE",
+  runwayClosureNotams:[{text:"RWY 09/27 CLSD",effectiveStart:"202612051215",effectiveEnd:"202612051400"}],
+  milNotamUpdatedZ:"2026-12-05T12:55:00Z",
+  milNotamFetchStatus:"OK",milNotamSource:"NOTAM",
+  taf:"TAF KMEM 051130Z 0512/0618 00000KT P6SM SCT070",tafFetchStatus:"OK",
+  allFeedsUpdatedZ:"2026-12-05 13:00Z",
+  obsSource:"MIXED",obsFieldSources:{wind:"ATIS",tempDp:"METAR",altimeter:"ATIS",visibility:"ATIS",ceiling:"ATIS"},
+  windDisplay:"CALM",tempDpDisplay:"01/M01",altimeter:"30.10",visibilityDisplay:"1/8 SM",ceilingDisplay:"100 FT",
+  windSpeedKt:0,windDirDeg:null,windGustKt:null,tempC:1,dewpointC:-1,altimeterRaw:30.10,visibilitySm:0.125,ceilingFt:100,
+  wxAlerts:[],wxAlertVisible:false,wxAlertText:"",
+};
+const repositoryWeather={
+  ...laggingWeather,allFeedsUpdatedZ:"2026-12-05 13:06Z",
+  metar:"SPECI KMEM 051303Z 00000KT 1/8SM R36L/0800V1400FT FG VV001 A3008",
+  metarObservedZ:"2026-12-05T13:03:00Z",
+  atisText:"MEM ATIS INFO O 1304Z. 00000KT 1/8SM R36L/1000V1400FT FG VV001 A3010. ADVS YOU HAVE INFO O.",
+  atisObservedZ:"2026-12-05T13:04:00Z",atisReportIdentity:"O:1304Z",atisReportedLetter:"O",atisReportedArrRunways:"36L",
+  runwayClosureNotams:[],
+  tempC:2,tempDpDisplay:"02/M01",wxAlertVisible:true,wxAlertText:"FG METAR",
+  wxAlerts:[{code:"FG",sources:["METAR"],displayText:"FG METAR"}],
+};
+
+function serveOpsFeeds(context,initial) {
+  const fixtures={...initial};
+  context.mock.method(globalThis,"fetch",async(url,request)=>{
+    const [base,query]=String(url).split("?");
+    assert.ok(base===pagesWeatherUrl||base===WEATHER_REPOSITORY_URL);
+    assert.match(query,/^v=/);
+    assert.equal(request.cache,"no-store");
+    assert.ok(request.signal instanceof AbortSignal);
+    const fixture=fixtures[base===pagesWeatherUrl?"pages":"repository"];
+    if(typeof fixture==="number")return new Response(null,{status:fixture});
+    if(fixture instanceof Error)throw fixture;
+    return Response.json(fixture);
+  });
+  return fixtures;
+}
+
+async function readOpsUpdate(retained=null){
+  const update=await readOpsWeatherFeeds(pagesWeatherUrl);
+  return {...update,snapshot:selectOpsWeatherSnapshot(retained,update.downloaded)};
+}
+
+test("GitHub advances current weather as one snapshot while legacy panels still get Pages",async context=>{
+  serveOpsFeeds(context,{pages:laggingWeather,repository:repositoryWeather});
+  const {pages,snapshot}=await readOpsUpdate();
+  assert.deepEqual(pages,laggingWeather);
+  assert.deepEqual(snapshot,repositoryWeather);
+  const operations=resolveRunwayOperations(normalizeRunwayOperations(snapshot,pages),replayNow);
+  assert.equal(operations.atisLetter,"O");
+  assert.equal(operations.atisAgeMinutes,4);
+  assert.deepEqual(operations.runways.find(row=>row.id==="18R/36L").arrivals,["36L"]);
+  assert.deepEqual(operations.runways.find(row=>row.id==="09/27").closureSources,["NOTAM"]);
+  assert.deepEqual(currentRvr(readRvrObservations(snapshot),replayNow),[
+    {runway:"36L",range:"800–1,400 FT",source:"SPECI",time:Date.parse(repositoryWeather.metarObservedZ)},
+  ]);
+});
+
+test("Pages remains available when GitHub is throttled, behind, or missing required decoded fields",async context=>{
+  const fixtures=serveOpsFeeds(context,{pages:repositoryWeather,repository:429});
+  for(const candidate of [429,laggingWeather,{...repositoryWeather,allFeedsUpdatedZ:"2026-12-05 13:08Z",obsFieldSources:null}]){
+    fixtures.repository=candidate;
+    const {pages,snapshot}=await readOpsUpdate();
+    assert.deepEqual(snapshot,pages);
+    assert.deepEqual(pages,repositoryWeather);
+  }
+});
+
+test("reload, resume, and reconnect preserve a correction and the next RVR omission",async context=>{
+  const corrected={
+    ...repositoryWeather,allFeedsUpdatedZ:"2026-12-05 13:07Z",
+    metar:repositoryWeather.metar.replace("SPECI KMEM","SPECI COR KMEM"),
+  };
+  const omission={
+    ...corrected,allFeedsUpdatedZ:"2026-12-05 13:08Z",
+    metar:"METAR KMEM 051307Z 00000KT P6SM SKC A3008",metarObservedZ:"2026-12-05T13:07:00Z",
+    atisText:"MEM ATIS INFO O 1306Z. 00000KT P6SM SKC A3008. ADVS YOU HAVE INFO O.",
+    atisObservedZ:"2026-12-05T13:06:00Z",atisReportIdentity:"O:1306Z",
+  };
+  const delayedOriginal={...repositoryWeather,allFeedsUpdatedZ:"2026-12-05 13:08Z"};
+  const fixtures=serveOpsFeeds(context,{pages:delayedOriginal,repository:new Error("offline")});
+  const reload=restoreOpsWeatherSnapshot(JSON.stringify(corrected),replayNow);
+  const first=await readOpsUpdate(reload);
+  assert.equal(first.snapshot,reload);
+  assert.equal(currentRvr(readRvrObservations(first.snapshot),replayNow)[0].source,"SPECI");
+  fixtures.repository=omission;
+  const recovery=await readOpsUpdate(reload);
+  assert.deepEqual(recovery.snapshot,omission);
+  assert.deepEqual(currentRvr(readRvrObservations(recovery.snapshot),replayNow),[]);
+  fixtures.repository=429;
+  fixtures.pages=laggingWeather;
+  const restored=restoreOpsWeatherSnapshot(JSON.stringify(recovery.snapshot),replayNow);
+  const againstOlderPages=await readOpsUpdate(restored);
+  assert.equal(againstOlderPages.snapshot,restored);
+  assert.deepEqual(currentRvr(readRvrObservations(againstOlderPages.snapshot),replayNow),[]);
+});
+
+test("service worker uses the network for both weather endpoints, even when the fetch fails",async()=>{
+  const worker=readFileSync(new URL("../public/service-worker.js",import.meta.url),"utf8");
+  const handlers=new Map(),sent=[];
+  runInNewContext(worker,{
+    self:{addEventListener:(name,handler)=>handlers.set(name,handler)},
+    Request,URL,
+    fetch:async request=>{sent.push(request);throw new Error("weather network failed");},
+    caches:{match:()=>assert.fail("weather must not use the cached shell")},
+  });
+  for(const url of [pagesWeatherUrl,WEATHER_REPOSITORY_URL]){
+    let promise;
+    handlers.get("fetch")({request:new Request(`${url}?v=test`),respondWith:value=>promise=value});
+    await assert.rejects(promise,/weather network failed/);
+    assert.equal(sent.at(-1).url,`${url}?v=test`);
+    assert.equal(sent.at(-1).cache,"no-store");
+  }
+});
+
 function weather(overrides={}) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map(x => [x.type, x.value]));
   const today = `${p.year}-${p.month.padStart(2,"0")}-${p.day.padStart(2,"0")}`;
@@ -241,6 +370,37 @@ test("older valid METAR cannot roll current observations backward while equal-ti
   assert.equal(corrected.description,"CORRECTED");
   const invalidFuture=mergeWeather({...current,metarObsIso:"2026-10-17T12:54:00Z"},result);
   assert.equal(invalidFuture.metarObsIso,old.metarObsIso);
+});
+
+test("a lagging snapshot cannot replace one field from a newer legacy cache",()=>{
+  const current=weather({
+    rawMetar:"SPECI COR KMEM 051303Z 00000KT 1/8SM R36L/0800V1400FT FG VV001",
+    metarObsIso:"2026-12-05T13:03:00Z",
+    currentOpsWeather:{updatedAt:"2026-12-05T13:07:00Z"},
+    wxAlertText:"FG METAR",wxAlertVisible:true,
+    rvrObservations:readRvrObservations(repositoryWeather),
+    wxAlertSourceContext:{atisObservedAt:"2026-12-05T13:04:00Z"},
+  });
+  const legacyRegression=weather({
+    metarObsIso:current.metarObsIso,rawMetar:repositoryWeather.metar,
+    currentOpsWeather:{updatedAt:"2026-12-05T13:08:00Z"},lastRefreshAttemptIso:"2026-12-05T13:08:00Z",
+    wxAlertSourceContext:current.wxAlertSourceContext,
+  });
+  const next=weather({
+    metarObsIso:"2026-12-05T13:07:00Z",rawMetar:"METAR KMEM 051307Z 00000KT P6SM SKC",
+    currentOpsWeather:{updatedAt:"2026-12-05T13:08:00Z"},
+    lastRefreshAttemptIso:"2026-12-05T13:08:00Z",wxAlertSourceContext:current.wxAlertSourceContext,
+    rvrObservations:[],currentWind:{...current.currentWind,source:"MODEL"},
+  });
+  const result={metarValid:true,tafValid:false,modelValid:true,windValid:false,feedReached:true,validatedOps:true};
+  assert.equal(opsWeatherRegressed(current,legacyRegression,replayNow),true);
+  const retained=mergeWeather(current,{...result,weather:legacyRegression,rejectOps:true});
+  for(const key of ["rawMetar","currentOpsWeather","wxAlertText","rvrObservations","currentWind"])assert.equal(retained[key],current[key]);
+  assert.equal(opsWeatherRegressed(current,next,replayNow),false);
+  const accepted=mergeWeather(current,{...result,weather:next});
+  assert.deepEqual(accepted.rvrObservations,[]);
+  assert.equal(accepted.currentWind.source,"MODEL");
+  assert.equal(accepted.wxAlertText,"");
 });
 
 test("model provenance survives independent model failure and is absent before first model sample",()=>{

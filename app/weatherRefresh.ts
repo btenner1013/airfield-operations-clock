@@ -85,6 +85,7 @@ export function classifyTafFreshness(times:TafTimes, nowMs:number):TafFreshness 
 }
 
 const METAR_KEYS:(keyof Weather)[]=["temperatureF","condition","description","operationalWeather","observationTime","source","cloudCoverage","cloudBaseFt","visibilitySm","phenomena","metarObsIso","rawMetar"];
+const OBSERVATION_KEYS:(keyof Weather)[]=[...METAR_KEYS,"metarFetchStatus","currentOpsWeather","currentWind","currentLightning","rvrObservations","windShearCandidate","wxAlertSourceContext","wxPrimaryAlert","wxSecondaryAlert","wxAlertText","wxAlertTone","wxAlertPulse","wxAlertFlash","wxAlertVisible"];
 const TAF_KEYS:(keyof Weather)[]=["priorFutureWxTaf","forecast","tafHazards","tafIssueIso","tafValidStartIso","tafValidEndIso","rawTaf"];
 const MODEL_KEYS:(keyof Weather)[]=["feelsLikeF","humidity","modelObsIso","modelHourlyTemperatures","sunriseLocal","sunsetLocal","solarDays"];
 
@@ -126,6 +127,24 @@ function preserve(target:Weather, previous:Weather, keys:(keyof Weather)[]) {
   for(const key of keys) mutable[key]=prior[key];
 }
 
+/** Pre-snapshot installations may still have a newer normalized report in the old cache. */
+export function opsWeatherRegressed(previous:Weather,incoming:Weather,nowMs:number):boolean {
+  const known=(value:string|null|undefined)=>validDate(value)&&Date.parse(value)<=nowMs+5*60000?Date.parse(value):0;
+  const metarRank=(weather:Weather)=>{
+    const body=weather.rawMetar?.split(/\s+RMK\b/i)[0]||"";
+    return 2*Number(/\bCOR\b/i.test(body))+Number(/^\s*SPECI\b/i.test(body));
+  };
+  const priorMetar=known(previous.metarObsIso),nextMetar=known(incoming.metarObsIso);
+  if(priorMetar>nextMetar||(priorMetar&&priorMetar===nextMetar&&metarRank(previous)>metarRank(incoming)))return true;
+  const atisTime=(weather:Weather)=>known(weather.wxAlertSourceContext?.atisObservedAt??weather.runwayOperations?.atisObservedAt);
+  const priorAtis=atisTime(previous),nextAtis=atisTime(incoming);
+  if(priorAtis>nextAtis)return true;
+  const priorLetter=previous.runwayOperations?.atisLetter,nextLetter=incoming.runwayOperations?.atisLetter;
+  if(priorAtis&&priorAtis===nextAtis&&priorLetter&&nextLetter&&
+    (nextLetter.charCodeAt(0)-priorLetter.charCodeAt(0)+26)%26>13)return true;
+  return known(previous.currentOpsWeather?.updatedAt)>known(incoming.currentOpsWeather?.updatedAt);
+}
+
 /**
  * Retained rows keep the same period semantics the TAF builder gave them: a row
  * stands until the next row's valid time, so re-matched PoP cannot drift from what
@@ -146,23 +165,25 @@ function tafRevisionRank(raw:string|null|undefined):number {
 
 export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weather {
   const incomingForecast=result.weather.forecast;
-  const merged={...previous,...result.weather,rvrObservations:result.feedReached?result.weather.rvrObservations:undefined,currentOpsWeather:result.feedReached?result.weather.currentOpsWeather:null};
+  const hasOps=result.feedReached||result.retainedOps;
+  const merged={...previous,...result.weather,rvrObservations:hasOps?result.weather.rvrObservations:undefined,currentOpsWeather:hasOps?result.weather.currentOpsWeather:null};
   if(!result.modelValid) preserve(merged,previous,MODEL_KEYS);
   const reference=Date.parse(result.weather.lastRefreshAttemptIso||"")||Date.now();
-  merged.runwayOperations=mergeRunwayOperations(previous.runwayOperations,result.weather.runwayOperations,reference,result.feedReached);
+  merged.runwayOperations=mergeRunwayOperations(previous.runwayOperations,result.weather.runwayOperations,reference,hasOps,!result.rejectOps);
   // A lagging CDN generation must not roll the canonical values or their arrows
   // backwards. Retain the prior snapshot atomically; render-time age checks still apply.
   const priorOps=previous.currentOpsWeather,nextOps=result.weather.currentOpsWeather;
-  if(result.feedReached&&validDate(priorOps?.updatedAt)&&validDate(nextOps?.updatedAt)&&Date.parse(priorOps.updatedAt)<=reference+5*60000&&Date.parse(nextOps.updatedAt)<Date.parse(priorOps.updatedAt)) merged.currentOpsWeather=priorOps;
-  merged.lastReportedTemperature=retainReportedTemperature(previous.lastReportedTemperature,result.feedReached?merged:{currentOpsWeather:null},reference);
+  if(!result.validatedOps&&result.feedReached&&validDate(priorOps?.updatedAt)&&validDate(nextOps?.updatedAt)&&Date.parse(priorOps.updatedAt)<=reference+5*60000&&Date.parse(nextOps.updatedAt)<Date.parse(priorOps.updatedAt)) merged.currentOpsWeather=priorOps;
   const previousObservation=Date.parse(previous.metarObsIso||""),incomingObservation=Date.parse(result.weather.metarObsIso||"");
   // CDN edges can return a valid but older report. Never roll a known observation
   // backwards; equal-time corrected reports still replace it. Future-invalid cache
   // dates must not pin the display against a legitimate current observation.
   const olderObservation=Number.isFinite(previousObservation)&&previousObservation<=reference+5*60000&&Number.isFinite(incomingObservation)&&incomingObservation<previousObservation;
-  if((!result.metarValid||olderObservation)&&validDate(previous.metarObsIso)) preserve(merged,previous,METAR_KEYS);
-  if(!result.windValid&&isCurrentObservedWind(previous.currentWind,result.weather.lastRefreshAttemptIso)) merged.currentWind=previous.currentWind;
+  if(!result.validatedOps&&(!result.metarValid||olderObservation)&&validDate(previous.metarObsIso)) preserve(merged,previous,METAR_KEYS);
+  if(!result.validatedOps&&!result.windValid&&isCurrentObservedWind(previous.currentWind,result.weather.lastRefreshAttemptIso)) merged.currentWind=previous.currentWind;
   if(!result.feedReached) merged.currentLightning={...result.weather.currentLightning,isStale:false,isUnavailable:true};
+  if(result.rejectOps)preserve(merged,previous,OBSERVATION_KEYS);
+  merged.lastReportedTemperature=retainReportedTemperature(previous.lastReportedTemperature,result.feedReached?merged:{currentOpsWeather:null},reference);
   const terminal=isTerminalTaf(result.weather.rawTaf);
   const previousTerminal=isTerminalTaf(previous.rawTaf);
   const priorIssue=Date.parse(previous.tafIssueIso??""), incomingIssue=Date.parse(result.weather.tafIssueIso??"");

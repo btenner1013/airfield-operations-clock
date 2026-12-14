@@ -168,7 +168,8 @@ test('production places observed reports only in current card and forecast repor
  const forecast=page.slice(page.indexOf('<article className={`forecast-card panel'));
  assert.match(current,/currentAlertSegments.map/);assert.match(current,/placement=\{alert.scope\}/);assert.match(current,/lightningDisplay.text/);
  assert.doesNotMatch(forecast,/placedAlerts.current|lightningDisplay.text/);
- assert.match(page,/const alertSegments=!debugAlert&&weather\.tafFetchStatus===OUT_OF_ORDER_TAF\?\[\]:placedAlerts\.future/);
+ assert.match(page,/const alertSegments=!debugAlert&&weather\.tafFetchStatus===OUT_OF_ORDER_TAF\?\[\]:forecastAlerts/);
+ assert.match(page,/const forecastAlertRecords=weather\.pagesAlerts\?\[weather\.pagesAlerts\.primary,weather\.pagesAlerts\.secondary\]/);
 });
 
 
@@ -177,7 +178,7 @@ test('simulated current weather isolates live hazards without hiding forecast or
  const resolve=new Function('currentPresentation','debugAlert','placedAlerts',`return ${expression};`);
  const live=[{text:'RA METAR'}];
  for(const [simulated,debugAlert,expected] of [[false,null,live],[true,null,[]],[true,{text:'EXPLICIT PREVIEW'},live],[false,{text:'EXPLICIT PREVIEW'},live]]) assert.deepEqual(resolve({simulated},debugAlert,{current:live}),expected);
- assert.match(page,/const alertSegments=.*placedAlerts\.future/);
+ assert.match(page,/const forecastAlerts=!debugAlert&&weather\.pagesAlerts[\s\S]+?: placedAlerts\.future/);
  const simulation=page.slice(page.indexOf('const currentPresentation='),page.indexOf('const lightning=currentLightningPresentation'));
  assert.doesNotMatch(simulation,/debugLightning/);
 });

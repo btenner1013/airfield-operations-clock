@@ -110,14 +110,15 @@ function explicitAtisRunwayStates(data: Record<string, unknown>, observedAt: str
   return { opened: declared("OPEN|REOPENED"), closed: declared("CLSD|CLOSED") };
 }
 
-export function normalizeRunwayOperations(payload: unknown): RunwayOperationsSnapshot {
+export function normalizeRunwayOperations(payload: unknown, notamPayload: unknown = payload): RunwayOperationsSnapshot {
   const data = object(payload);
+  const notams = object(notamPayload);
   const lastGood = object(data.lastKnownGoodUsed);
   const fields = ATIS_FIELDS.map(key => Object.hasOwn(data, key) ? reportedRunwayEnds(data[key]) : null);
   const observedAt = timestamp(data.atisObservedZ), status = string(data.atisFetchStatus), source = string(data.atisSelectedSource);
   const explicit = explicitAtisRunwayStates(data, observedAt);
   // Only a structurally reported set can confirm that no NOTAM closures remain.
-  const notamPayloadValid = Array.isArray(data.runwayClosureNotams) && data.runwayClosureNotams.every(value => {
+  const notamPayloadValid = Array.isArray(notams.runwayClosureNotams) && notams.runwayClosureNotams.every(value => {
     const record = object(value);
     return !!(string(record.text) || string(record.rawText));
   });
@@ -133,7 +134,7 @@ export function normalizeRunwayOperations(payload: unknown): RunwayOperationsSna
     atisSource: source,
     // Freshness flags affect the label, not whether reported operations survive.
     atisSourceRejected: data.atisSourceIsCurrent === false || lastGood.atis === true,
-    closures: (Array.isArray(data.runwayClosureNotams) ? data.runwayClosureNotams : []).flatMap(value => {
+    closures: (Array.isArray(notams.runwayClosureNotams) ? notams.runwayClosureNotams : []).flatMap(value => {
       const record = object(value);
       const text = string(record.text) || string(record.rawText) || "";
       // Scope to the runway clause, never taxiway or equipment closure references.
@@ -141,9 +142,9 @@ export function normalizeRunwayOperations(payload: unknown): RunwayOperationsSna
       const ends = clause ? normalizeRunwayEnds(clause[1]) : [];
       return ends.length ? [{ ends, effectiveStart: timestamp(record.effectiveStart), effectiveEnd: timestamp(record.effectiveEnd) }] : [];
     }),
-    notamAcquiredAt: timestamp(data.milNotamUpdatedZ),
-    notamFetchStatus: notamPayloadValid ? string(data.milNotamFetchStatus) : null,
-    notamSource: string(data.milNotamSource),
+    notamAcquiredAt: timestamp(notams.milNotamUpdatedZ),
+    notamFetchStatus: notamPayloadValid ? string(notams.milNotamFetchStatus) : null,
+    notamSource: string(notams.milNotamSource),
   };
 }
 
@@ -170,9 +171,9 @@ export function markRunwayOperationsLastKnown(snapshot: RunwayOperationsSnapshot
 }
 
 /** Replace ATIS atomically and monotonically, independently of incoming NOTAMs. */
-export function mergeRunwayOperations(previous: RunwayOperationsSnapshot | null | undefined, incoming: RunwayOperationsSnapshot | null | undefined, now: number, feedReached = true): RunwayOperationsSnapshot | null {
+export function mergeRunwayOperations(previous: RunwayOperationsSnapshot | null | undefined, incoming: RunwayOperationsSnapshot | null | undefined, now: number, feedReached = true, acceptAtis = true): RunwayOperationsSnapshot | null {
   if (!previous && !incoming) return null;
-  const priorValid = usableAtis(previous, now), nextValid = feedReached && usableAtis(incoming, now);
+  const priorValid = usableAtis(previous, now), nextValid = feedReached && acceptAtis && usableAtis(incoming, now);
   let base = incoming || normalizeRunwayOperations(null);
   if (!feedReached || !current(base.notamAcquiredAt, base.notamFetchStatus, base.notamSource, now, NOTAM_OPERATIONS_CURRENT_MINUTES)) {
     // A failed/unconfirmed NOTAM response cannot silently reopen a conflicting
@@ -182,7 +183,7 @@ export function mergeRunwayOperations(previous: RunwayOperationsSnapshot | null 
       notamSource: base.notamSource || previous?.notamSource || null, notamFetchStatus: "UNCONFIRMED" };
   }
   if (nextValid && (!priorValid || Date.parse(incoming.atisObservedAt!) >= Date.parse(previous.atisObservedAt!))) return base;
-  if (!priorValid) return feedReached ? base : { ...base, atisReportValid: false };
+  if (!priorValid) return feedReached && acceptAtis ? base : { ...base, atisReportValid: false };
   // Never reuse the previous ATIS's NOTAM acquisition time for a new response.
   return {
     ...base,

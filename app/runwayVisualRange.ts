@@ -39,7 +39,7 @@ export function readRvrObservations(input:RvrInput):RvrObservation[] {
     return Number.isFinite(n)&&new Date(n).toISOString().slice(0,16)===value.slice(0,16)?n:NaN;
   };
   if(input.metar?.trim()&&String(input.metarFetchStatus).toUpperCase()==="OK"){
-    const head=/^(?:(METAR|SPECI)\s+)?KMEM\s+(\d{6})Z\b/i.exec(input.metar.trim()), at=time(input.metarObservedZ);
+    const head=/^(?:(METAR|SPECI)\s+)?(?:COR\s+)?KMEM\s+(?:COR\s+)?(\d{6})Z\b/i.exec(input.metar.trim()), at=time(input.metarObservedZ);
     if(head&&Number.isFinite(at)){
       const iso=new Date(at).toISOString();
       if(head[2]===iso.slice(8,10)+iso.slice(11,16).replace(":",""))add(head[1]?.toUpperCase()==="SPECI"?"SPECI":"METAR",input.metar,at);

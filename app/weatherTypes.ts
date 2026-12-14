@@ -3,6 +3,7 @@ import type { HourlyTemperature } from "./forecastTemperature";
 import type { RvrObservation } from "./runwayVisualRange";
 import type { WindShearReport } from "./windShear";
 import type { WeatherAlertSourceContext } from "./weatherAlertPlacement";
+import type { WxAlertDisplayInput } from "./alertPresentation";
 import type { ReportedTemperature } from "./reportedTemperature";
 import type { RunwayOperationsSnapshot } from "./runwayOperations";
 import type { OperationalWeather, TafHazard } from "./aviationWeatherPriority";
@@ -64,6 +65,7 @@ export type Weather = {
   wxAlertPulse:boolean;
   wxAlertFlash:boolean;
   wxAlertVisible:boolean;
+  pagesAlerts?:{primary:unknown;secondary:unknown;legacy:WxAlertDisplayInput};
   birdRisk:string;
   birdBasis:string;
   birdUpdated:string;
@@ -96,4 +98,7 @@ export type WeatherFetchResult = {
   modelValid:boolean;
   windValid:boolean;
   feedReached:boolean;
+  retainedOps?:boolean;
+  validatedOps?:boolean;
+  rejectOps?:boolean;
 };
