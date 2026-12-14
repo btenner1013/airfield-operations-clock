@@ -102,7 +102,7 @@ test("live canvas receives more visible on-field rain, not heavier or faster wea
     const { spec } = effects([token]);
     assert.deepEqual([spec.count,spec.len,spec.thick,spec.alpha,spec.speed],[count,44,width,alpha,1120]);
   }
-  for (const [token, length, width, alpha] of [["VCSH",29,1,.65*.58],["FZRA",37,1,.65],["DZ",10,.7,.38]]) {
+  for (const [token, length, width, alpha] of [["VCSH",29,1,.65*.58],["FZRA",37,1,.65],["DZ",16,1.1,.58]]) {
     const { spec } = effects([token]);
     assert.deepEqual([spec.len,spec.thick,spec.alpha],[length,width,alpha]);
   }
@@ -118,7 +118,7 @@ test("daytime on-field rain gains a dark edge without changing the background or
     assert.equal(day.spec.count,night.spec.count);
     assert.equal(day.spec.veil,night.spec.veil);
   }
-  for (const code of ["VCSH","FZRA","DZ","SN","GR"]) assert.equal(effects([code]).spec.outlineAlpha,0);
+  for (const code of ["VCSH","FZRA","FZDZ","SN","GR"]) assert.equal(effects([code]).spec.outlineAlpha,0);
   assert.equal(effects(["-RA"],{reduced:true}).spec.outlineAlpha,.88);
 });
 
@@ -341,4 +341,19 @@ test("distant lightning adds cloud flicker without manufacturing field thunderst
     assert.deepEqual(flicker.fx,quiet.fx);assert.deepEqual(flicker.spec,quiet.spec);
     assert.equal(effects([], {lightning:{...report,isStale:true}}).atmosphere.lightningLevel,"none");
   }
+});
+
+
+test("light drizzle and mist remain distinct at low display quality", () => {
+  const sample = effects(["-DZ","BR"], {quality:"low",visibility:2.5,coverage:"OVC"});
+  const lightRain = effects(["-RA"], {quality:"low"});
+  const distantMist = effects(["BR"], {quality:"low",visibility:6});
+  const fog = effects(["FG"], {quality:"low",visibility:.5});
+  assert.equal(sample.spec.outlineAlpha,.48);
+  assert.ok(sample.spec.thick > 1 && sample.spec.thick < lightRain.spec.thick);
+  assert.ok(sample.spec.len < lightRain.spec.len && sample.spec.speed < lightRain.spec.speed);
+  assert.ok(sample.obscuration.density > distantMist.obscuration.density);
+  assert.ok(sample.obscuration.density < fog.obscuration.density);
+  assert.equal(distantMist.spec,null);
+  assert.equal(sample.atmosphere.lightningLevel,"none");
 });

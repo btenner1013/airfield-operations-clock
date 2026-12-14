@@ -184,7 +184,7 @@ export function buildObscurationSpec(fx:EffectState,visibilitySm:number|null,win
   const groundFamily=["shallow-fog","patchy-fog","partial-fog"].includes(fx.obscuration);
   let horizon=fogFamily?clamp((groundFamily ? .36 : .28)+restriction*(groundFamily ? .68 : .78),0,.98):density*.55;
   let veil=fogFamily?clamp(restriction*(groundFamily ? .22 : .55),0,.66):density*.16;
-  if(fx.obscuration==="mist"){density=.14+restriction*.32;horizon=.16+restriction*.24;veil=restriction*.15;}
+  if(fx.obscuration==="mist"){density=.22+restriction*.42;horizon=.20+restriction*.28;veil=restriction*.15;}
   if(fx.obscuration==="shallow-fog"){density=.42+restriction*.45;horizon=.48+restriction*.42;veil=restriction*.05;}
   if(fx.obscuration==="patchy-fog"){density=.44+restriction*.45;horizon=.46+restriction*.42;veil=restriction*.06;}
   if(fx.obscuration==="partial-fog"){density=.42+restriction*.45;horizon=.45+restriction*.42;veil=restriction*.12;}

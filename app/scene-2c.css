@@ -153,21 +153,13 @@
   mix-blend-mode: screen;
 }
 
+/* Mist gathers in the distance; preserve nearby runway and UI contrast. */
 .display[data-obscuration="mist"] .obscuration-field b {
-  inset: -5% -12% -10%;
+  inset: 0 -12% -10%;
   background:
-    linear-gradient(
-      180deg,
-      rgba(220, 232, 235, 0.18),
-      rgba(220, 232, 235, 0.48) 65%,
-      rgba(195, 212, 216, 0.36) 100%
-    ),
-    radial-gradient(
-      ellipse at 30% 75%,
-      rgba(215, 228, 230, 0.32) 0 25%,
-      transparent 58%
-    );
-  filter: blur(20px);
+    linear-gradient(180deg, transparent 35%, rgba(227, 237, 239, 0.72) 55%, rgba(204, 222, 227, 0.26) 72%, transparent 94%),
+    radial-gradient(ellipse at 31% 58%, rgba(215, 230, 233, 0.5) 0 20%, transparent 55%);
+  filter: blur(14px);
 }
 .display[data-obscuration="fog"] .obscuration-field b,
 .display[data-obscuration="freezing-fog"] .obscuration-field b {

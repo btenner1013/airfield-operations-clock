@@ -56,13 +56,15 @@ export function buildWeatherEffects(input: WeatherEffectInput) {
         // These are the final stroke settings consumed by the live canvas.
         // Keep vicinity precipitation and other streak families unchanged.
         const localRain = cls.type === "rain" && !vicinity;
+        const localDrizzle = cls.type === "drizzle" && !vicinity;
         const heavy = fx.intensity === "heavy", moderate = fx.intensity === "moderate";
-        cls.alpha = (drizzle ? .38 : heavy ? (localRain ? .91 : .85) : moderate ? (localRain ? .76 : .65) : (localRain ? .64 : .52))
+        cls.alpha = (localDrizzle ? (heavy ? .62 : moderate ? .58 : .55) : drizzle ? .38 : heavy ? (localRain ? .91 : .85) : moderate ? (localRain ? .76 : .65) : (localRain ? .64 : .52))
           * (input.night ? .88 : 1) * (vicinity ? .58 : 1);
-        cls.thick = drizzle ? .7 : heavy ? (localRain ? 1.55 : 1.3) : (localRain ? 1.30 : 1);
+        if (localDrizzle) cls.len = 16;
+        cls.thick = localDrizzle ? 1.1 : drizzle ? .7 : heavy ? (localRain ? 1.55 : 1.3) : (localRain ? 1.30 : 1);
         // Keep the pale highlight but give daytime rain a darker edge so
         // it stands out against pale cloud without dimming the wallpaper.
-        cls.outlineAlpha = localRain && !input.night ? .88 : 0;
+        cls.outlineAlpha = !input.night ? (localRain ? .88 : localDrizzle ? .48 : 0) : 0;
         cls.burst = fx.shower && !input.reduced;
       }
     }
