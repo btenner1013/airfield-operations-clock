@@ -256,7 +256,7 @@ test('Dec 5 1502Z replays the observed IFR while the VFR forecast is already val
  const n=now('2026-12-05T16:50Z'), tl=parseStructuredTaf(taf,new Date(n));
  const observed={available:true,category:'IFR',codes:[]};
  const {rows,recoveryStatus}=buildFutureWxEvents(tl,n,observed);
- assert.equal(recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
+ assert.equal(recoveryStatus,'VFR NOT OBSERVED · VFR FORECAST 06 DEC 17:00z');
  assert.deepEqual(rows.map(r=>r.stamp),['06 DEC 01:00z–07:00z','06 DEC 07:00z–17:00z']);
  assert.ok(rows.every(r=>!r.recoveryCategory));
  const confirmed=buildFutureWxEvents(tl,now('2026-12-05T18:10Z'),{...observed,category:'VFR'});
@@ -524,4 +524,31 @@ test('KMEM Dec 10 keeps unobserved gusts visible across the 22Z handoff and clea
   assert.deepEqual(result.rows.map(r=>r.label),[label]);
   assert.equal(result.rows[0].until,now('2026-12-12T00:00Z'));
  }
+});
+
+test('Dec 13 2320Z: an out-of-window prevailing VFR ETA belongs in the Memphis header only',()=>{
+ const raw='TAF KMEM 132320Z 1400/1506 08006KT 6SM -RA BR OVC007 FM140300 06007KT 5SM -RA BR OVC005 FM140900 01009KT 5SM -RA BR OVC003 FM141800 33009KT 6SM -RA BR OVC005 FM150400 33007KT P6SM SCT005';
+ const n=now('2026-12-14T00:38Z'), timeline=parseStructuredTaf(raw,new Date(n));
+ const obs={available:true,category:'IFR',codes:['-RA']};
+ const render=(at, observation=obs, forecast=timeline)=>buildFutureWxEvents(forecast,at,observation,[],'America/Chicago');
+ const expected='VFR FORECAST 14 DEC 22:00L';
+ const outside=render(n);
+ assert.equal(outside.recoveryStatus,expected);
+ assert.deepEqual(outside.rows,render(n,obs,parseStructuredTaf(raw.replace('FM150400 33007KT P6SM SCT005','FM150400 33009KT 6SM -RA BR OVC005'),new Date(n))).rows);
+ assert.equal(outside.rows.length,3);
+ assert.equal(render(now('2026-12-14T04:00Z')).recoveryStatus,expected);
+ const inside=render(now('2026-12-14T04:01Z'));
+ assert.equal(inside.recoveryStatus,undefined);
+ assert.equal(inside.rows.filter(r=>r.recoveryCategory==='VFR').length,1);
+ assert.equal(inside.rows.find(r=>r.recoveryCategory==='VFR').stamp,'14 DEC 22:00L');
+ assert.equal(render(n,{...obs,category:'VFR'}).recoveryStatus,undefined);
+ assert.equal(render(n,{...obs,available:false}).recoveryStatus,undefined);
+ assert.equal(render(now('2026-12-15T04:01Z')).recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
+});
+
+test('out-of-window conditional VFR and a continuation of missed VFR never count as recovery',()=>{
+ const n=now('2026-12-14T00:38Z'), obs={available:true,category:'IFR',codes:[]};
+ const run=body=>buildFutureWxEvents(parseStructuredTaf('TAF KMEM 132320Z 1400/1506 '+body,new Date(n)),n,obs);
+ assert.equal(run('08006KT 3SM OVC007 TEMPO 1504/1506 P6SM SKC').recoveryStatus,'NO VFR ETA');
+ assert.equal(run('08006KT P6SM SCT007 FM150400 33007KT P6SM SCT005').recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
 });

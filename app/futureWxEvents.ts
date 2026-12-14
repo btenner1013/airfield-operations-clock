@@ -318,7 +318,16 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   chosen.sort(byStart);
   const missed=currentBelowVfr&&activeForecastCategory!=="UNAVAILABLE"&&rank[activeForecastCategory]<observedRank
     ?activeForecastCategory+" NOT OBSERVED":null;
-  const recoveryStatus=currentBelowVfr?[missed,nextVfr?null:missed?"NO NEW VFR ETA":"NO VFR ETA"].filter(Boolean).join(" · "):"";
+  // The tile horizon does not limit a header-only ETA. Use a future
+  // prevailing transition, not a TEMPO/PROB or a continuation of missed VFR.
+  const laterVfr=currentBelowVfr&&!nextVfr&&horizon<validEnd?prevailing.find((p,i)=>{
+    const start=Date.parse(p.fromIso), end=Date.parse(p.toIso);
+    const prior=prevailing[i-1];
+    return start>=horizon&&start<validEnd&&end>start&&quality(p.weather,p.raw)==="VFR"&&
+      (!prior||(Date.parse(prior.toIso)===start&&rank[quality(prior.weather,prior.raw)]>=1));
+  }):undefined;
+  const laterVfrStatus=laterVfr?"VFR FORECAST "+futureWxTime(Date.parse(laterVfr.fromIso),now,undefined,timeZone):null;
+  const recoveryStatus=currentBelowVfr?[missed,nextVfr?null:laterVfrStatus??(missed?"NO NEW VFR ETA":"NO VFR ETA")].filter(Boolean).join(" · "):"";
   if(chosen.length||recoveryStatus)return {rows:chosen,empty:null,...(recoveryStatus?{recoveryStatus}:{})};
   // No quiet tile can cover a gap, hide a conditional hazard, or imply
   // that a restrictive observation has already improved.
