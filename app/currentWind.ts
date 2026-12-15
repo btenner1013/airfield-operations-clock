@@ -18,6 +18,7 @@ export type CurrentWindCandidate = Readonly<{
   observedAt?: string | null;
   fetchStatus?: string | null;
   ageMinutes?: number | null;
+  sourceIsCurrent?: boolean;
 }>;
 
 export type ResolveCurrentWindInput = Readonly<{
@@ -171,20 +172,19 @@ export function parseMetarWind(text: string, observedAt: string | null = null): 
   return parseStandardWind(text, "METAR", observedAt);
 }
 
+export function isLastKnownAtisWind(fetchStatus: string | null | undefined, sourceIsCurrent?: boolean): boolean {
+  return sourceIsCurrent === false || /LAST_(?:GOOD|KNOWN)/i.test(fetchStatus ?? "");
+}
+
 function currentCandidate(candidate: CurrentWindCandidate | null | undefined, nowMs: number, maxAgeMinutes: number): boolean {
   if (!candidate?.text || !Number.isFinite(maxAgeMinutes) || maxAgeMinutes < 0) return false;
   const status = (candidate.fetchStatus || "").trim().toUpperCase();
   if (INVALID_STATUS_MARKERS.some(marker => status.includes(marker))) return false;
 
-  let ageMinutes: number | null = null;
-  if (typeof candidate.ageMinutes === "number" && Number.isFinite(candidate.ageMinutes)) {
-    ageMinutes = candidate.ageMinutes;
-  } else {
-    const observed = candidate.observedAt ? Date.parse(candidate.observedAt) : NaN;
-    if (Number.isFinite(observed)) ageMinutes = (nowMs - observed) / 60000;
-  }
   // A small future tolerance avoids rejecting a current report solely because clocks differ slightly.
-  return ageMinutes !== null && ageMinutes >= -5 && ageMinutes <= maxAgeMinutes;
+  const isRecent = (age: number) => age >= -5 && age <= maxAgeMinutes;
+  const age = (nowMs - Date.parse(candidate.observedAt ?? "")) / 60000;
+  return isRecent(age) && (candidate.ageMinutes == null || isRecent(candidate.ageMinutes));
 }
 
 /** Resolve one whole current observation. No field is borrowed from the fallback source. */
@@ -194,7 +194,7 @@ export function resolveCurrentWind(input: ResolveCurrentWindInput): CurrentWindR
   const atisMax = input.atisCurrentMinutes ?? ATIS_WIND_CURRENT_MINUTES;
   const metarMax = input.metarCurrentMinutes ?? METAR_WIND_CURRENT_MINUTES;
 
-  if (currentCandidate(input.atis, nowMs, atisMax)) {
+  if (!isLastKnownAtisWind(input.atis?.fetchStatus, input.atis?.sourceIsCurrent) && currentCandidate(input.atis, nowMs, atisMax)) {
     const atis = parseAtisWind(input.atis?.text || "", input.atis?.observedAt || null);
     if (atis) return atis;
   }

@@ -94,6 +94,33 @@ test("ATIS is preferred as one atomic record and stale or invalid ATIS falls bac
   assert.equal(resolveCurrentWind({ now, atis: candidate("WIND VRB AT 3", atisTime, "STALE"), metar: null }), null);
 });
 
+test("the 13:04Z Clock uses the fresh 12:54Z METAR instead of last-known Quebec calm", () => {
+  const now = Date.parse("2026-12-15T13:04:00Z");
+  const quebec = candidate("MEM ATIS INFO Q 1154Z. 00000KT 10SM.", "2026-12-15T11:54:00Z", "WARN_LAST_GOOD", 62);
+  const metar = candidate("METAR KMEM 151254Z 23004KT 10SM FEW040 FEW180 M01/M01 A2999", "2026-12-15T12:54:00Z", "OK", 2);
+  for (const atis of [quebec, { ...quebec, fetchStatus: "OK", sourceIsCurrent: false },
+    { ...quebec, fetchStatus: "USED_LAST_GOOD", sourceIsCurrent: true }]) {
+    const result = resolveCurrentWind({ now, atis, metar });
+    assert.equal(result?.source, "METAR");
+    assert.equal(result?.observedAt, "2026-12-15T12:54:00.000Z");
+    assert.equal(result?.raw, "23004KT");
+    assert.equal(resolveCurrentWindDisplay(result).primary, "230 @ 04");
+  }
+
+  const sierra = candidate("MEM ATIS INFO S 1254Z. 23004KT 10SM.", metar.observedAt);
+  assert.equal(resolveCurrentWind({ now, atis: sierra, metar })?.source, "ATIS");
+});
+
+test("last-known calm stays out of current wind when METAR is absent or its real time is invalid", () => {
+  const atis = candidate("MEM ATIS INFO Q 1954Z. 00000KT 10SM.", atisTime, "WARN_LAST_GOOD", 6);
+  const unverified = "METAR KMEM 051845Z 23004KT 10SM";
+  for (const metar of [null, candidate(unverified, null, "OK", 2),
+    candidate(unverified, "2026-08-05T18:44:00Z", "OK", 2),
+    candidate(unverified, "2026-08-05T20:06:00Z", "OK", 2)]) {
+    assert.equal(resolveCurrentWind({ now, atis, metar }), null);
+  }
+});
+
 test("freshness boundaries are inclusive and source ages cannot manufacture mixed observations", () => {
   const atisBoundary = resolveCurrentWind({
     now,

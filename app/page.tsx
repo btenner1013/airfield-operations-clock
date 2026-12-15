@@ -25,7 +25,7 @@ import type { CloudCoverage, Forecast, SolarDay, Theme, Weather, WeatherFetchRes
 import { sceneFor, sceneForEffects, type SolarPhase } from "./wallpaper";
 import { isFlybyWeatherAllowed } from "./flyby";
 import { applyNwsPrecipitation, describePrecipitationSource, parseNwsHourlyPrecipitation } from "./nwsPrecipitation";
-import { parseStandardWind, resolveCurrentWind, type CurrentWindRecord } from "./currentWind";
+import { isLastKnownAtisWind, parseStandardWind, resolveCurrentWind, type CurrentWindRecord } from "./currentWind";
 import WindInstrument from "./WindInstrument";
 import SceneryWindsock from "./SceneryWindsock";
 import RunwayPlacement from "./RunwayPlacement";
@@ -230,9 +230,11 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
   const tafProduct=tafTimeline&&model.forecast.length?applyStructuredTaf(model.forecast,tafTimeline,reference):null;
   const metar=metarValid?parseMetar(rawMetar):null, sky=metarValid?parseAviationSky(rawMetar):null, phenomena=metarValid?extractAviationPhenomena(rawMetar):null;
   const metarFetchStatus=upstreamStatus(ops.metarFetchStatus), tafFetchStatus=upstreamStatus(pagesFeed.tafFetchStatus), bwcFetchStatus=upstreamStatus(pagesFeed.bwcFetchStatus);
+  const atisSourceIsCurrent=ops.lastKnownGoodUsed?.atis===true?false:ops.atisSourceIsCurrent;
   const currentWind=resolveCurrentWind({
     now:reference,
-    atis:{text:ops.atisText||null,observedAt:ops.atisObservedZ||null,fetchStatus:ops.atisFetchStatus||null,ageMinutes:ops.atisAgeMinutes??null},
+    atis:{text:ops.atisText||null,observedAt:ops.atisObservedZ||null,fetchStatus:ops.atisFetchStatus||null,
+      ageMinutes:ops.atisAgeMinutes??null,sourceIsCurrent:atisSourceIsCurrent},
     metar:{text:rawMetar||null,observedAt:metarObsIso,fetchStatus:ops.metarFetchStatus||null,ageMinutes:ops.metarAgeMinutes??null}
   });
   const windValid=currentWind!==null;
@@ -452,7 +454,13 @@ export default function Home() {
       const cached=restoreWeatherCache(rawCache, displayNow);
       const retainedRunways=restoreRunwayOperationsCache(rawCache, displayNow);
       const lastReportedTemperature=restoreReportedTemperature(rawCache,displayNow.getTime());
-      if(cached) commit({...cached,runwayOperations:retainedRunways,lastReportedTemperature});
+      if(cached) {
+        const atis=cached.wxAlertSourceContext;
+        const currentWind=cached.currentWind.source==="ATIS"&&isLastKnownAtisWind(atis?.atisStatus,atis?.atisSourceIsCurrent)
+          ? resolveCurrentWind({now:displayNow,metar:{text:cached.rawMetar,observedAt:cached.metarObsIso,fetchStatus:cached.metarFetchStatus}})??FALLBACK_WIND
+          : cached.currentWind;
+        commit({...cached,currentWind,runwayOperations:retainedRunways,lastReportedTemperature});
+      }
       else if(retainedRunways||lastReportedTemperature) commit({...weatherRef.current,currentOpsWeather:null,runwayOperations:retainedRunways,lastReportedTemperature});
     }catch{}
     const coordinator=createRefreshCoordinator<Awaited<ReturnType<typeof getWeather>>>({
