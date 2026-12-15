@@ -110,6 +110,65 @@ test('JSON null ceiling needs explicit current METAR unlimited evidence; missing
  assert.equal(read({...data,metar:'METAR KMEM 162154Z 10SM CLR 17/03 A3025',metarFetchStatus:'STALE_SOURCE'}).ceiling,null);
 });
 
+const papaNow=Date.parse('2026-12-15T10:56:00Z');
+const papaAtis=sky=>`MEM ATIS INFO P 1054Z. 24003KT 10SM ${sky} 00/M01 A2997. ILS APCH IN USE RY 36C. ADVS YOU HAVE INFO P`;
+const papaCeiling=payload({
+ allFeedsUpdatedZ:'2026-12-15 10:55Z',
+ metar:'METAR KMEM 150954Z 29004KT 10SM FEW015 BKN200 01/M01 A2996 RMK AO2 SLP147 T00061006 $',
+ metarObservedZ:'2026-12-15T09:54:00Z',metarAgeMinutes:62,metarFetchStatus:'WARN_SOURCE',metarCeilingFt:20000,
+ atisText:papaAtis('FEW047 FEW200'),atisObservedZ:'2026-12-15T10:54:00Z',atisReportedLetter:'P',atisReportIdentity:'P:1054Z',
+ ceilingFt:null,ceilingDisplay:'UNL',atisCeilingFt:null,
+ obsFieldSources:{wind:'ATIS',altimeter:'ATIS',ceiling:'ATIS',visibility:'ATIS',tempDp:'ATIS'},tempC:0,dewpointC:-1,
+});
+
+test('Papa FEW-only ATIS uses the published unlimited ceiling alongside the retained BKN200 METAR',()=>{
+ const baseline=read({...papaCeiling,ceilingFt:20000,ceilingDisplay:'20000 FT',obsFieldSources:{...papaCeiling.obsFieldSources,ceiling:'METAR'}},papaNow);
+ assert.equal(baseline.ceiling.display,'20,000 FT');
+ assert.match(baseline.ceiling.title,/METAR 2026-12-15T09:54:00.000Z \(WARN_SOURCE\)/);
+ const accepted=read(papaCeiling,papaNow);
+ assert.deepEqual(accepted.ceiling.value,{kind:'unlimited'});
+ assert.equal(accepted.ceiling.display,'UNL');
+ assert.match(accepted.ceiling.title,/ATIS 2026-12-15T10:54:00.000Z \(OK\)/);
+ assert.equal(getFlightCategory(accepted.visibility.value,null,'CLR',true).cat,'VFR');
+ for(const metric of ['visibility','temperature','dewPoint']) assert.deepEqual(accepted[metric],baseline[metric]);
+ assert.deepEqual(read({...papaCeiling,metarCeilingFt:null},papaNow).ceiling,accepted.ceiling);
+});
+
+test('only sky evidence in the matching ATIS weather body establishes selected unlimited ceiling',()=>{
+ for(const sky of ['FEW047 SCT200','FEW 047','CLR','SKC','NSC','NCD','SKY CLEAR','CEILING IS UNLIMITED']) {
+  assert.equal(read({...papaCeiling,atisText:papaAtis(sky)},papaNow).ceiling?.display,'UNL',sky);
+ }
+ for(const variant of ['MEM DEP ATIS','MEM ARR ATIS','MEM ATIS ARRIVAL']) {
+  assert.equal(read({...papaCeiling,atisText:papaAtis('FEW047').replace('MEM ATIS',variant)},papaNow).ceiling?.display,'UNL',variant);
+ }
+ for(const sky of ['', 'FEW047 BKN200','FEW047 OVC///','VV/// FEW047','FEW047 SCT///','CLR///','FEW047 BROKEN','FEW047 SKY OBSCURED','FEW047 ///','NO CEILING','NO CEILING DATA','NO CEILING REPORTED']) {
+  assert.equal(read({...papaCeiling,atisText:papaAtis(sky)},papaNow).ceiling,null,sky);
+ }
+ for(const atisText of [
+  'MEM ATIS INFO P 1054Z. 24003KT 10SM 00/M01 A2997. NOTICE TO AIRMEN. FEW047.',
+  'MEM ATIS INFO P 1054Z. 24003KT 10SM 00/M01. RMK CLR.',
+  'MEM ATIS INFO P 1054Z. 24003KT 10SM. METAR KMEM 151054Z 24003KT 10SM CLR.',
+  papaAtis('FEW047').replace('1054Z','0954Z'),
+  papaAtis('FEW047').replace('MEM ATIS','BNA ATIS'),
+ ]) assert.equal(read({...papaCeiling,atisText},papaNow).ceiling,null,atisText);
+ for(const override of [{atisReportedLetter:'O'},{atisReportIdentity:'P:0954Z'},{atisCeilingFt:20000},{atisCeilingFt:undefined},{ceilingDisplay:undefined},{obsFieldSources:{...papaCeiling.obsFieldSources,ceiling:'NONE'}}]) {
+  assert.equal(read({...papaCeiling,...override},papaNow).ceiling,null,JSON.stringify(override));
+ }
+});
+
+test('ATIS unlimited expires at its observation age and preserves other ATIS metrics on the existing limit',()=>{
+ for(const override of [
+  {atisSourceIsCurrent:false},{atisSourceIsCurrent:undefined},{atisFetchStatus:'WARN_SOURCE'},{atisFetchStatus:'ERROR'},
+  {atisFetchStatus:'USED_LAST_GOOD'},{lastKnownGoodUsed:{atis:true}},{atisAgeMinutes:60},{atisAgeMinutes:-1},{atisAgeMinutes:'2'},
+  {atisObservedZ:'2026-12-16T10:54:00Z'},{atisObservedZ:'2026-12-15T10:54:00'},
+ ]) assert.equal(read({...papaCeiling,...override},papaNow).ceiling,null,JSON.stringify(override));
+ assert.equal(read(papaCeiling,Date.parse('2026-12-15T11:53:59.999Z')).ceiling?.display,'UNL');
+ const expired=read(papaCeiling,Date.parse('2026-12-15T11:54:00Z'));
+ assert.equal(expired.ceiling,null);
+ assert.equal(expired.visibility.display,'10 SM');
+ for(const status of [{requestStatus:'ERROR'},{feedStatus:'OFFLINE'}]) assert.equal(read(papaCeiling,papaNow,status).ceiling,null);
+});
+
 test('current selected dew point is Fahrenheit and absent on missing, stale, offline, or simulated inputs',()=>{
  for(const [c,f] of [[12,54],[0,32],[-5,23],[-40,-40]]) {
   const r=read(payload({dewpointC:c}));

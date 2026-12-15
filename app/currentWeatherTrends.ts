@@ -23,6 +23,7 @@ export type CurrentWeatherReadings = {
 // but does not erase a still-current observation. Source timestamps expire independently.
 export const OPS_CURRENT_JSON_MAX_AGE_MINUTES = 20;
 const SOURCE_MAX_AGE_MINUTES = { METAR:75, ATIS:90 };
+const ATIS_UNLIMITED_MAX_AGE_MINUTES = 60;
 const object = (value:unknown):Record<string,unknown> => value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const string = (value:unknown):string|null => typeof value==="string"&&value.trim()?value.trim():null;
 const number = (value:unknown):number|null => typeof value==="number"&&Number.isFinite(value)?value:null;
@@ -68,10 +69,10 @@ function visibilityDisplay(value:number|null,raw:unknown):string|null {
   return displayed===value?display!:null;
 }
 
-function confirmedUnlimited(data:Record<string,unknown>):boolean {
+function confirmedMetarUnlimited(data:Record<string,unknown>):boolean {
   const raw=string(data.metar),observedAt=timestamp(data.metarObservedZ);
   if(data.metarCeilingFt!==undefined&&data.metarCeilingFt!==null||data.atisCeilingFt!==undefined&&data.atisCeilingFt!==null) return false;
-  if(!raw||!observedAt||!/^UNL(?:IMITED)?(?:\s*\(UNL\))?$/i.test(string(data.ceilingDisplay)||"")) return false;
+  if(!raw||!observedAt) return false;
   const core=raw.toUpperCase().replace(/\s+/g," ").trim().split(/\sRMK(?:\s|$)/)[0].replace(/=$/,"");
   if(!/^(?:(?:METAR|SPECI)\s+)?(?:COR\s+)?KMEM\s+(?:COR\s+)?\d{6}Z\b/.test(core)) return false;
   if(parseMetarObservedAt(core,undefined,new Date(observedAt))!==observedAt) return false;
@@ -79,6 +80,28 @@ function confirmedUnlimited(data:Record<string,unknown>):boolean {
   // missing/malformed layers, even when another token happens to say CLR.
   if(core.split(/\s+/).some(token=>/^(?:BKN|OVC|VV)/.test(token)||/^(?:FEW|SCT)/.test(token)&&!/^(?:FEW|SCT)\d{3}(?:CB|TCU)?$/.test(token))) return false;
   return parseAviationSky(core).ceilingUnlimited;
+}
+
+function confirmedAtisUnlimited(data:Record<string,unknown>,source:SourceEvidence|null):boolean {
+  if(data.atisSourceIsCurrent!==true||data.atisCeilingFt!==null||source?.status!=="OK"||!source.observedAt) return false;
+  const raw=string(data.atisText)?.toUpperCase().replace(/\s+/g," ");
+  const header=raw?.match(/^(?:K?MEM|MEMPHIS(?: INTL)?)\s+(?:(?:ARR(?:IVAL)?|DEP(?:ARTURE)?)\s+)?(?:D-)?ATIS\s+(?:(?:ARR(?:IVAL)?|DEP(?:ARTURE)?)\s+)?INFO(?:RMATION)?\s+([A-Z])\s+(\d{4})Z\b/);
+  if(!raw||!header) return false;
+  const [prefix,letter,hhmm]=header;
+  if(hhmm!==source.observedAt.slice(11,16).replace(":","")) return false;
+  if(data.atisReportedLetter!=null&&string(data.atisReportedLetter)?.toUpperCase()!==letter) return false;
+  if(data.atisReportIdentity!=null&&string(data.atisReportIdentity)?.toUpperCase()!==`${letter}:${hhmm}Z`) return false;
+
+  // This decision belongs to the selected ATIS weather body. Relay notices,
+  // approach text, and appended copies of METAR are outside that observation.
+  const body=raw.slice(prefix.length).split(/\b(?:A\d{4}|ALTIMETER|RMKS?|REMARKS?|NOTAMS?|NOTICE|TEXT FOR ATIS|SEND KMEM|METAR|SPECI|ADVISE|ADVS|ILS|VISUAL APPROACH|RUNWAY|RWY|RY)\b/)[0];
+  const clearText=/\b(?:SKY CLEAR|CEILING (?:IS )?UNLIMITED)\b/g;
+  const sky=body.replace(clearText,"").replace(/\b(FEW|SCT)\s+(\d{3}(?:CB|TCU)?)(?![\w/])/g,"$1$2");
+  if(/\b(?:BKN|OVC|VV)[A-Z0-9/]*\b|\b(?:BROKEN|OVERCAST|VERTICAL VISIBILITY|CEILING|OBSCUR[A-Z]*)\b/.test(sky)) return false;
+  const tokens=sky.split(/[\s.,;=]+/);
+  const skyToken=/^(?:(?:FEW|SCT)\d{3}(?:CB|TCU)?|CLR|SKC|NSC|NCD|CAVOK)$/;
+  if(tokens.some(token=>/^(?:FEW|SCT|CLR|SKC|NSC|NCD|CAVOK)|^\/{3,}$/.test(token)&&!skyToken.test(token))) return false;
+  return clearText.test(body)||parseAviationSky(sky).ceilingUnlimited;
 }
 
 /** Keep the selected JSON values and their arrows together; do not redo best-observation selection. */
@@ -94,8 +117,12 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
     if((label===null&&data.ceilingDisplay===undefined)||label?.replace(/,/g,"").toUpperCase()===`${feet} FT`) {
       ceilingValue={kind:"height",feet};ceilingDisplay=`${feet.toLocaleString("en-US")} FT`;
     }
-  } else if(data.ceilingFt===null&&sources.ceiling==="NONE"&&confirmedUnlimited(data)) {
-    ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";ceilingSource=sourceEvidence(data,"METAR");
+  } else if(data.ceilingFt===null&&/^UNL(?:IMITED)?(?:\s*\(UNL\))?$/i.test(string(data.ceilingDisplay)||"")) {
+    if(sources.ceiling==="ATIS"&&confirmedAtisUnlimited(data,ceilingSource)) {
+      ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";
+    } else if(sources.ceiling==="NONE"&&confirmedMetarUnlimited(data)) {
+      ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";ceilingSource=sourceEvidence(data,"METAR");
+    }
   }
   const sourceCeiling=ceilingSource?data[`${ceilingSource.source.toLowerCase()}CeilingFt`]:undefined;
   if(sourceCeiling!==undefined&&ceilingValue?.kind==="height"&&sourceCeiling!==ceilingValue.feet) ceilingValue=null;
@@ -116,9 +143,9 @@ function isCurrent(time:string|null,nowMs:number,maxMinutes:number):boolean {
   const age=time?(nowMs-Date.parse(time))/60000:NaN;
   return Number.isFinite(age)&&age>=-5&&age<maxMinutes;
 }
-function usableSource(source:SourceEvidence|null,updatedAt:string,nowMs:number):source is SourceEvidence {
+function usableSource(source:SourceEvidence|null,updatedAt:string,nowMs:number,maxAgeMinutes?:number):source is SourceEvidence {
   if(!source||source.rejected||!source.status||!["OK","WARN_SOURCE"].includes(source.status)) return false;
-  const maximum=SOURCE_MAX_AGE_MINUTES[source.source];
+  const maximum=maxAgeMinutes??SOURCE_MAX_AGE_MINUTES[source.source];
   if(source.reportedAgeMinutes!==null&&source.reportedAgeMinutes>=maximum) return false;
   return isCurrent(source.observedAt,nowMs,maximum)&&Date.parse(source.observedAt!)<=Date.parse(updatedAt)+5*60000;
 }
@@ -138,11 +165,12 @@ export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simul
   if(!isCurrent(snapshot.updatedAt,nowMs,Infinity)) return result;
   result.feedDelayed=!isCurrent(snapshot.updatedAt,nowMs,OPS_CURRENT_JSON_MAX_AGE_MINUTES);
   const updatedAt=snapshot.updatedAt!,hasReference=!result.feedDelayed&&validReference(snapshot);
-  const read=<T>(metric:ReportedMetric<T>,name:string,display:string|null):CurrentReading<T>|null=>{
-    if(metric.value===null||display===null||!usableSource(metric.source,updatedAt,nowMs)) return null;
+  const read=<T>(metric:ReportedMetric<T>,name:string,display:string|null,maxAgeMinutes?:number):CurrentReading<T>|null=>{
+    if(metric.value===null||display===null||!usableSource(metric.source,updatedAt,nowMs,maxAgeMinutes)) return null;
     return {value:metric.value,display,title:`Ops JSON ${name}; ${metric.source.source} ${metric.source.observedAt} (${metric.source.status}); JSON updated ${updatedAt}`};
   };
-  result.ceiling=read(snapshot.ceiling,"ceiling",snapshot.ceiling.display);
+  const atisUnlimited=snapshot.ceiling.source?.source==="ATIS"&&snapshot.ceiling.value?.kind==="unlimited";
+  result.ceiling=read(snapshot.ceiling,"ceiling",snapshot.ceiling.display,atisUnlimited?ATIS_UNLIMITED_MAX_AGE_MINUTES:undefined);
   result.visibility=read(snapshot.visibility,"visibility",snapshot.visibility.display);
   const temp=snapshot.temperature.value;
   result.temperature=read(snapshot.temperature,"actual temperature",temp===null?null:String(Math.round(temp*9/5+32)));
