@@ -113,6 +113,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const validStart=Date.parse(timeline.validStartIso), validEnd=Date.parse(timeline.validEndIso);
   if(now>=validEnd||!Number.isFinite(validStart)||!Number.isFinite(validEnd))return {rows:[],empty:"FORECAST UNAVAILABLE"};
   const horizon=Math.min(validEnd,now+24*hour), rows:FutureWxEvent[]=[];
+  const windContinuations:FutureWxEvent[]=[];
   const prevailing=timeline.prevailing.filter(p=>Date.parse(p.toIso)>validStart);
   const windAt=(t:number)=>resolveForecastWind(timeline.windPeriods,t);
   const currentVfr=observed.available&&observed.category==="VFR";
@@ -218,24 +219,30 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       rank[category]<=rank[observed.category??category]&&!lowShear&&!windHazardIncreases(observed.wind??null,wind)) include=false;
     const nests=tempoParents.has(p.id);
     const anchors=[...tempoParents.values()].includes(p.id);
-    if(!include&&!nests&&!anchors)continue;
+    const regularEvent=include||nests||anchors;
+    // Surface significant wind that outlasts shear in a spare tile. A normal
+    // event still takes precedence when the three-tile timeline is full.
+    const windAfterShear=!active&&!overlay&&!!prevShear&&!lowShear&&!codes.length&&!!windTitle;
+    if(!regularEvent&&!windAfterShear)continue;
     const improvementLabel=forecastReturnWithWind?(unconfirmedActiveDip?"VFR FORECAST":"VFR RETURNS"):recoveryCategory?recoveryCategory+" EXPECTED":"";
     const recovery=recoveryCategory==="VFR";
     const high=codes.some(severe)||(wind?.gustKt??0)>=40||windTitle==="HIGH WINDS"||lowShear;
-    const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"?"blue":displayWindChange?"amber":"neutral";
     const metrics=futureWxMetrics(rawVis,vis,w.ceilingFt,w.ceilingUnlimited);
     const limitingMetrics=rank[category]>=1&&(categoryChange||ceilingDrop||visDrop||stormEnds||(active&&!overlay&&(moreRestrictiveThanObserved||retainUnconfirmedWindDip)))
       ?metrics.filter(metric=>metric.category===category).map(metric=>metric.kind==="CIG"?"CEILING":"VISIBILITY"):[];
     const restriction=limitingMetrics.length?category+" "+limitingMetrics.join(" & "):"";
     const stormEndHeadline=endsLabel&&!codes.length&&!lowShear;
     const headlineQualifier=improvementLabel||restriction;
-    const primaryLabel=stormEndHeadline?[endsLabel,headlineQualifier].filter(Boolean).join(" · "):codes.length?futureWxLabel(boardMatch?boardTop!.codes:codes):
+    const regularLabel=stormEndHeadline?[endsLabel,headlineQualifier].filter(Boolean).join(" · "):codes.length?futureWxLabel(boardMatch?boardTop!.codes:codes):
       lowShear?"LOW-LEVEL WIND SHEAR":improvementLabel||restriction||
       (visDrop?"VISIBILITY CHANGE":ceilingDrop?"CEILING CHANGE":displayWindChange?windTitle:"");
+    const windContinuation=windAfterShear&&(!regularEvent||!regularLabel);
+    const primaryLabel=windContinuation?windTitle:regularLabel;
     const combineWind=!!windTitle&&!codes.length&&!lowShear&&!stormEndHeadline&&
-      (!!restriction||forecastReturnWithWind);
+      !windContinuation&&(!!restriction||forecastReturnWithWind);
     const label=combineWind?primaryLabel+" + "+windTitle:primaryLabel;
     if(!label)continue;
+    const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"?"blue":displayWindChange||windContinuation?"amber":"neutral";
     if(gustEscalates)gustEscalations.add(p.id);
     if(active&&!overlay&&currentBelowVfr&&sigWeather&&rank[category]>=1&&!moreRestrictiveThanObserved&&
        !windTitle&&!lowShear&&!boardMatch&&!codes.some(severe))replaceableRecaps.add(p.id);
@@ -250,7 +257,9 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     if(improvementLabel&&primaryLabel!==improvementLabel&&!stormEndHeadline)detail.push(improvementLabel);
     else if(!improvementLabel&&rank[category]>=1&&primaryLabel!==restriction&&!(stormEndHeadline&&restriction))detail.push(category);
     detail.push(...metrics.map(metric=>metric.text));
-    rows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,overlay||active||lowShear||codes.some(severe)||combineWind&&!!restriction?end:undefined,timeZone),probability:p.weather.probability??undefined,
+    const showWindow=overlay||active||lowShear||codes.some(severe)||combineWind&&!!restriction||windAfterShear&&label===windTitle;
+    const targetRows=windContinuation?windContinuations:rows;
+    targetRows.push({id:p.id,start,until:end,stamp:futureWxTime(start,now,showWindow?end:undefined,timeZone),probability:p.weather.probability??undefined,
       label:(p.weather.probability!==null?"PSBL ":"")+label,detail:detail.join(" · "),tone,codes,
       theme:codes.length?w.condition:w.skyCondition==="cloud-layer"?"partly-cloudy":w.skyCondition==="clear"?"clear":"overcast",windIcon:!!windTitle&&(label===windTitle||combineWind),
       conditional:overlay,temporary:p.weather.temporary,boardTop:boardMatch,metrics,recoveryCategory,windLabel,shearLabel:shear?shearText(shear):undefined,windSignificant:!!windTitle});
@@ -337,6 +346,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const recap=chosen.findIndex(r=>replaceableRecaps.has(r.id)&&!mustKeep.includes(r)&&!r.boardTop&&!r.tempo?.length&&!r.chances?.length);
     if(recap>=0)chosen[recap]=row;
   }
+  chosen.push(...windContinuations.sort(byStart).slice(0,3-chosen.length));
   chosen.sort(byStart);
   const missed=currentBelowVfr&&activeForecastCategory!=="UNAVAILABLE"&&rank[activeForecastCategory]<observedRank
     ?activeForecastCategory+" NOT OBSERVED":null;

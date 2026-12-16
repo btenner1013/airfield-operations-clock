@@ -409,6 +409,30 @@ test('wind shear identifies aloft wind separately and changes with each FM group
   ['09:00z–17:00z','LOW-LEVEL WIND SHEAR','140 @ 10 kts','190 @ 50 kts at 2,000 ft AGL']]);
 });
 
+const dec16ShearTaf='TAF KMEM 161131Z 1612/1718 17004KT P6SM SKC FM161600 18010G16KT P6SM SKC FM170300 17011G20KT P6SM FEW250 WS020/19045KT FM170600 18015G22KT P6SM SCT035 BKN050 WS020/21045KT FM171000 23012G20KT P6SM BKN035';
+const dec16Rows=(raw=dec16ShearTaf)=>{
+ const t=now('2026-12-16T12:35Z');
+ return buildFutureWxEvents(parseStructuredTaf(raw,new Date(t)),t,{available:true,category:'VFR',codes:[]},[],'America/Chicago').rows;
+};
+
+test('the Dec 16 KMEM forecast uses the open slot for gusts after the two shear windows',()=>{
+ const rows=dec16Rows();
+ assert.deepEqual(rows.map(r=>[r.stamp,r.label,r.windLabel,r.shearLabel]),[
+   ['16 DEC 21:00L–17 DEC 00:00L','LOW-LEVEL WIND SHEAR','170 @ 11 G20 kts','190 @ 45 kts at 2,000 ft AGL'],
+   ['17 DEC 00:00L–04:00L','LOW-LEVEL WIND SHEAR','180 @ 15 G22 kts','210 @ 45 kts at 2,000 ft AGL'],
+   ['17 DEC 04:00L–12:00L','GUSTY WINDS','230 @ 12 G20 kts',undefined],
+ ]);
+ assert.equal(rows[2].windIcon,true);
+ assert.equal(rows[2].tone,'amber');
+});
+
+test('post-shear wind uses only spare capacity and still has to meet the gust threshold',()=>{
+ const full=dec16Rows(dec16ShearTaf+' FM171200 23012G20KT 2SM -RA BKN008');
+ assert.deepEqual(full.map(r=>r.label),['LOW-LEVEL WIND SHEAR','LOW-LEVEL WIND SHEAR','LIGHT RAIN']);
+ const weaker=dec16Rows(dec16ShearTaf.replace('23012G20KT','23012G19KT'));
+ assert.deepEqual(weaker.map(r=>r.label),['LOW-LEVEL WIND SHEAR','LOW-LEVEL WIND SHEAR']);
+});
+
 test('Dec 6 KMEM forecast keeps both shear windows and a wind-free PROB30 inside the first one',()=>{
  const t='2026-12-06T02:20:00Z';
  const raw='TAF KMEM 060147Z 0602/0706 20005KT 6SM -SHRA BKN025 OVC040 FM060400 14010KT 6SM -SHRA SCT015 OVC035 WS020/17045KT PROB30 0605/0609 4SM TSRA BKN015CB FM060900 18014G24KT 3SM TSRA BKN008 OVC015CB WS020/19050KT FM061700 21014G25KT P6SM OVC018 FM062300 24013G21KT P6SM SCT025 FM070300 28010KT P6SM BKN025';
