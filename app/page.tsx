@@ -30,7 +30,7 @@ import WindInstrument from "./WindInstrument";
 import SceneryWindsock from "./SceneryWindsock";
 import RunwayPlacement from "./RunwayPlacement";
 import { markRunwayOperationsLastKnown, normalizeRunwayOperations } from "./runwayOperations";
-import WeatherIcon, { WindSymbol } from "./WeatherIcon";
+import WeatherIcon, { WindDetailLabel, WindSymbol, squallPrecipitationCodes } from "./WeatherIcon";
 import FutureWxCard from "./FutureWxCard";
 import { futureWxTaf, futureWxTimeline } from "./tafHandoff";
 import { readHourlyTemperatures, eventTemperatureF } from "./forecastTemperature";
@@ -547,6 +547,9 @@ export default function Home() {
     observationCurrent: sceneWeather!==weather || (metarState==="CURRENT" && weather.metarFetchStatus==="OK" && weather.feedStatus!=="OFFLINE" && weather.requestStatus!=="ERROR"),
     phenomena:effPhenomena,coverage:effCoverage,ceiling:effBase,visibility:effVisibility,
   });
+  const squallWeatherCodes=squallPrecipitationCodes(currentPresentation.condition,currentPresentation.codes);
+  const currentSquallLabel=squallWeatherCodes&&currentPresentation.label.match(/\bSQUALLS?\b/i)?.[0];
+  const secondarySquallLabel=squallWeatherCodes&&!currentSquallLabel&&currentPresentation.secondaryLabel?.match(/\bSQUALLS?\b/i)?.[0];
   const retainedTemperature=!currentPresentation.simulated&&clock.source!=="PREVIEW"?validateReportedTemperature(weather.lastReportedTemperature,now.getTime()):null;
   const currentReadings=resolveCurrentWeatherReadings(weather,now.getTime(),currentPresentation.simulated||clock.source==="PREVIEW");
   const currentTrends=currentReadings.trends;
@@ -784,10 +787,10 @@ export default function Home() {
           <div className="current-weather-instrument">
             <div className="current-weather-hero">
               <strong className="current-temperature" title={currentReadings.temperature?.title??(retainedTemperature?`Last reported actual temperature; ${retainedTemperature.source} ${retainedTemperature.observedAt}`:undefined)}>{(currentReadings.usesOps||retainedTemperature) ? currentReadings.temperature?.display??(retainedTemperature?String(Math.round(retainedTemperature.celsius*9/5+32)):"--") : !currentPresentation.simulated && metarState === "UNAVAILABLE" ? "--" : weather.temperatureF ?? "--"}°<small>F</small><CurrentWeatherTrend metric="temperature" comparison={currentTrends.temperature} /></strong>
-              <span className="current-weather-glyph"><WeatherIcon condition={currentPresentation.condition} codes={currentPresentation.codes} night={!effSolar.daylight || phase === "night"} /></span>
+              <span className="current-weather-glyph"><WeatherIcon condition={currentPresentation.condition} codes={squallWeatherCodes??currentPresentation.codes} night={!effSolar.daylight || phase === "night"} /></span>
             </div>
             {!currentPresentation.simulated&&clock.source!=="PREVIEW"&&!currentReadings.temperature&&(currentReadings.usesOps||retainedTemperature)&&<small className="temperature-last-report" style={{display:"block",fontSize:"0.55rem",lineHeight:1.3,color:"#efc677"}}>{retainedTemperature?lastTemperatureLabel(retainedTemperature,now.getTime()):"Awaiting first temperature report"}</small>}
-            <b className="current-condition">{currentPresentation.label}{currentPresentation.secondaryLabel && <span className="weather-modifier"> · {currentPresentation.secondaryLabel}</span>}</b>
+            <b className="current-condition">{currentSquallLabel?<WindDetailLabel text={currentPresentation.label} detail={currentSquallLabel} />:currentPresentation.label}{currentPresentation.secondaryLabel && <span className="weather-modifier"> · {secondarySquallLabel?<WindDetailLabel text={currentPresentation.secondaryLabel} detail={secondarySquallLabel} />:currentPresentation.secondaryLabel}</span>}</b>
             {!!rvr.length&&<div className="clock-rvr" style={{color:flightDisplayColor}} data-reduced={reduced} role="status" aria-atomic="true">
               <b className="clock-rvr-label"><i className="clock-rvr-dot" aria-hidden="true"/>RVR{rvr.length===1?" · "+rvr[0].runway:""}</b>
               {rvr.map(r=><span key={r.runway} className="clock-rvr-reading" title={r.source+" "+new Date(r.time).toISOString().slice(11,16)+"z · "+r.range}>{rvr.length>1?r.runway+" · ":""}{compactRvrRange(r.range)}</span>)}

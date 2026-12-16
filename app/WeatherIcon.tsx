@@ -81,6 +81,21 @@ export function WindSymbol({ className, size = "1.15em" }: { className?: string;
     </g>
   </svg>;
 }
+
+/** Keep a rain or storm pictogram when its label also carries a squall. */
+export function squallPrecipitationCodes(condition:Theme,codes:readonly string[] = []) {
+  const precipitation=codes.filter(code=>!/^[+-]?SQ$/i.test(code));
+  if(!precipitation.length||precipitation.length===codes.length)return null;
+  const family=resolveWeatherIconFamily(condition,precipitation);
+  return /^(?:thunderstorm|rain|heavy-rain|rain-snow|drizzle|freezing-rain|freezing-drizzle)$/.test(family)?precipitation:null;
+}
+
+export function WindDetailLabel({ text, detail }: { text:string; detail:string }) {
+  const direct=text.toUpperCase().indexOf(detail.toUpperCase());
+  const alias=detail==="SQ"?/\bSQUALLS?\b/i:detail==="LLWS"||detail==="WS"?/\b(?:LOW[- ]LEVEL )?WIND[- ]?SHEAR\b/i:null;
+  const start=direct<0?alias?.exec(text)?.index??-1:direct;
+  return start<0?text:<>{text.slice(0,start)}<WindSymbol className="wind-label-symbol" />{text.slice(start)}</>;
+}
 function WindLines({ low = false }: { low?: boolean }) {
   return <g data-part="wind" fill="none" stroke="#c8b088" strokeWidth="3.7" strokeLinecap="round" transform={low ? "translate(0 20) scale(1 .65)" : undefined}><path d="M15 29H70C86 29 85 13 75 15M25 43H91M12 57H65C79 57 80 70 70 71" /></g>;
 }

@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { OPS_ALERT_COLORS, type WxAlertDisplay } from "./alertPresentation";
-import { WindSymbol } from "./WeatherIcon";
+import { WindDetailLabel, WindSymbol } from "./WeatherIcon";
 
 type WarningTone = keyof typeof OPS_ALERT_COLORS;
 export type OperationalWarningProps = {
@@ -47,14 +47,17 @@ export default function OperationalWarning({ kind, placement, segments, text, ic
       <span className="ops-warning-label" style={small}>{label}{source && <strong className="ops-warning-source" data-source={source} style={{ color, marginInlineStart: 5 }}>{source}</strong>}</span>
       <span className="ops-warning-status" style={{ ...small, color: stale && !preview ? "#f3c17c" : "#bed0dc", fontSize: 8, padding: "2px 4px", border: `1px solid ${stale && !preview ? "#9d794b" : "#526675"}`, borderRadius: 3 }}>{status}</span>
     </div>
-    {(segments?.length ? segments : [{ text, presentationText: undefined, icon, colorClass: `alert-${tone}`, shouldPulse: pulse, shouldFlash: flash }]).map((segment, index) => {
+    {(segments?.length ? segments : [{ text, presentationText: undefined, icon, windDetail: undefined, colorClass: `alert-${tone}`, shouldPulse: pulse, shouldFlash: flash }]).map((segment, index) => {
       const segmentTone = segment.colorClass.slice(6);
       const segmentColor = OPS_ALERT_COLORS[segmentTone as WarningTone] || color;
+      const message = segment.presentationText ?? segment.text;
       return <div key={index} className={`ops-warning-body${multiple && segment.shouldPulse ? " segment-pulse" : ""}${multiple && segment.shouldFlash ? " segment-flash" : ""}`} data-segment={index} data-tone={segmentTone} style={{ display: "flex", alignItems: "flex-start", gap: 7, minWidth: 0 }}>
         {segment.icon && <span className="ops-warning-icon" aria-hidden="true" style={{ display: "flex", flexShrink: 0, fontSize: 19, lineHeight: 1.15 }}>
           {segment.icon === "wind" ? <WindSymbol /> : segment.icon}
         </span>}
-        <strong className="ops-warning-text" style={{ display: "block", minWidth: 0, color: segmentColor, fontFamily: "Consolas, monospace", fontSize: 18, fontWeight: 800, lineHeight: 1.18, letterSpacing: ".015em", whiteSpace: "normal", overflowWrap: "anywhere", fontVariantNumeric: "tabular-nums" }}>{segment.presentationText ?? segment.text}</strong>
+        <strong className="ops-warning-text" style={{ display: "block", minWidth: 0, color: segmentColor, fontFamily: "Consolas, monospace", fontSize: 18, fontWeight: 800, lineHeight: 1.18, letterSpacing: ".015em", whiteSpace: "normal", overflowWrap: "anywhere", fontVariantNumeric: "tabular-nums" }}>
+          {segment.windDetail?<WindDetailLabel text={message} detail={segment.windDetail} />:message}
+        </strong>
       </div>;
     })}
     {note && <span className="ops-warning-note" style={{ ...small, fontSize: 8, letterSpacing: ".04em" }}>{note}</span>}

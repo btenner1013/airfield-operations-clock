@@ -73,7 +73,7 @@ test("current page and both icon sites use source-specific presentation",()=>{
   assert.match(page,/currentPresentation\.label/);
   assert.match(page,/currentPresentation\.secondaryLabel/);
   assert.match(page,/f\.operationalWeather\.secondaryLabel/);
-  assert.match(page,/codes=\{currentPresentation\.codes\}/);
+  assert.match(page,/codes=\{squallWeatherCodes\?\?currentPresentation\.codes\}/);
   assert.match(page,/codes=\{f\.operationalWeather\?\.codes \?\? f\.phenomena\}/);
   assert.match(page,/showLunarInformation\(effSolar\) \? "SOLAR \/ LUNAR" : "SOLAR"/);
 });

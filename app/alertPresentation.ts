@@ -37,6 +37,7 @@ export type WxAlertDisplayInput = {
 export type WxAlertDisplay = {
   text: string;
   icon: string | null;
+  windDetail?: string;
   severity: OpsAlertSeverity;
   colorClass: WxAlertColorClass;
   shouldPulse: boolean;
@@ -225,15 +226,24 @@ export function resolveWxAlertDisplay(input: WxAlertDisplayInput): WxAlertDispla
     shouldPulse = false;
   }
 
-  // Legacy summaries can spell out a wind hazard without an icon or code.
-  const windLabel = /^(?:(?:PSBL|POSSIBLE) )?(?:(?:GUSTY|HIGH|STRONG) WINDS?|(?:WIND )?GUSTS?|(?:LOW[- ]LEVEL |LWR LVL )?WIND[- ]?SHEAR|LLWS|WS|SQUALLS?)\b/i.test(split.text);
-  const icon = category === "fog" || category === "mist"
+  // The alert's existing classification still controls its colour and cadence.
+  const windWords = /(?:^|[+&/,·]\s*|\b(?:AND|WITH)\s+)(?:((?:💨|🌬)\uFE0F?\s*))?(?:(?:PSBL|POSSIBLE) )?((?:GUSTY|HIGH|STRONG) WINDS?|(?:WIND )?GUSTS?|(?:LOW[- ]LEVEL |LWR LVL )?WIND[- ]?SHEAR|LLWS|WS|SQUALLS?|SQ)\b/giu;
+  const windLabel = [...split.text.matchAll(windWords)][0]?.[2];
+  const text = split.text.replace(windWords, (detail, emoji) => emoji ? detail.replace(emoji, "") : detail)
+    .replace(/(?:💨|🌬)\uFE0F?\s+(?=MICRO[- ]?(?:BURSTS?|BRSTS?|BSTS?)\b)/giu, "");
+  const smoke = category === "smoke" || /\b(?:SMOKE|FU)\b/i.test(split.text);
+  const microburst = /\bMICRO[- ]?(?:BURSTS?|BRSTS?|BSTS?)\b/i.test(split.text);
+  const givenIcon = category === "fog" || category === "mist"
     ? iconForCategory(category)
-    : clean(input.icon) || split.icon || iconForCategory(category) || (windLabel ? "wind" : null);
+    : clean(input.icon) || split.icon || iconForCategory(category);
+  const plainWindIcon = givenIcon === "wind" || /^(?:💨|🌬)\uFE0F?$/u.test(givenIcon ?? "");
+  const mixedIcon = windLabel && (smoke ? "💨" : /^(?:THUNDERSTORMS?|TSTMS)\b/i.test(split.text) ? "⛈️" : /^(?:(?:LIGHT|HEAVY) )?RAIN\b/i.test(split.text) ? "🌧️" : null);
+  const icon = plainWindIcon && !smoke ? mixedIcon || (microburst && !windLabel ? null : "wind")
+    : givenIcon || mixedIcon || (windLabel ? "wind" : null);
   return {
-    text: split.text,
-    // Older feeds also use the puff for smoke. Keep that separate from wind.
-    icon: category !== "smoke" && /^(?:💨|🌬)\uFE0F?$/u.test(icon ?? "") ? "wind" : icon,
+    text,
+    icon,
+    ...(icon && icon !== "wind" && windLabel ? { windDetail: windLabel } : {}),
     severity: severityForTone(tone),
     colorClass: wxColorClass(tone),
     shouldPulse,

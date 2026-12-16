@@ -46,6 +46,61 @@ test("Future WX wind rows and SQ pictograms use the same three strokes", () => {
   assert.equal(squall.match(/<path /g)?.length, 3);
 });
 
+test("mixed forecast keeps rain or storm and marks wind once in prevailing, TEMPO, and PROB rows", () => {
+  const Card = loadComponent(componentSource("FutureWxCard"), { "./WeatherIcon": icons }).default;
+  const row = { id: "mixed", start: 0, stamp: "10–11", label: "SQUALL & RAIN", detail: "", theme: "rain",
+    codes: ["SQ", "RA"], windSignificant: true, windLabel: "230 @ 18 G28 kts" };
+  const renderCard = rows => renderToStaticMarkup(React.createElement(Card, { rows, temperatureAt: () => null, nightAt: () => false }));
+  const html = renderCard([{ ...row, tempo: [{ ...row, id: "tempo", temporary: true }], chances: [{ ...row, id: "prob", probability: 30 }] }]);
+  assert.equal(html.match(/data-family="rain"/g)?.length, 3);
+  assert.equal(html.match(/stroke="#72DDFF"/g)?.length, 3);
+  assert.equal(html.match(/class="future-wx-surface-wind"[^>]*><svg/g)?.length, 3);
+  assert.match(html, /TEMPO/);
+  assert.match(html, /PROB30/);
+
+  const shear = renderCard([{ ...row, codes: ["SQ", "TSRA"], shearLabel: "170 @ 45 kts at 2,000 ft AGL" }]);
+  assert.match(shear, /data-family="thunderstorm"/);
+  assert.match(shear, /future-wx-shear[^>]+><strong><svg/);
+  assert.equal(shear.match(/stroke="#72DDFF"/g)?.length, 1);
+
+  const squallWithoutWind = renderCard([{ ...row, windLabel: undefined }]);
+  assert.match(squallWithoutWind, /data-family="rain"/);
+  assert.match(squallWithoutWind, /future-wx-event-name"><svg/);
+  assert.equal(squallWithoutWind.match(/stroke="#72DDFF"/g)?.length, 1);
+  const reversed = renderCard([{ ...row, codes: ["RA", "SQ"], label: "RAIN & SQUALL", windLabel: undefined }]);
+  assert.match(reversed, /RAIN &amp; <svg[^>]+>.*<\/svg>SQUALL/);
+  assert.deepEqual(icons.squallPrecipitationCodes("thunderstorm", ["SQ", "-RA"]), ["-RA"]);
+  assert.deepEqual(icons.squallPrecipitationCodes("thunderstorm", ["TSRA", "SQ"]), ["TSRA"]);
+  assert.equal(icons.squallPrecipitationCodes("thunderstorm", ["SQ"]), null);
+  assert.equal(icons.squallPrecipitationCodes("thunderstorm", ["SQ", "FU"]), null);
+  assert.match(page, /codes=\{squallWeatherCodes\?\?currentPresentation.codes\}/);
+  assert.match(page, /<WindDetailLabel text=\{currentPresentation.label\} detail=\{currentSquallLabel\}/);
+});
+
+test("mixed legacy weather warnings keep their own pictogram and mark the wind words without changing alert timing", () => {
+  for (const [text, weatherIcon, windText] of [
+    ["🌧️ RAIN + HIGH WINDS", "🌧️", "HIGH WINDS"],
+    ["RAIN WITH GUSTY WINDS", "🌧️", "GUSTY WINDS"],
+    ["⛈️ TSTMS AND LLWS", "⛈️", "LLWS"],
+    ["🌧️ RAIN / 💨 LLWS", "🌧️", "LLWS"],
+    ["🌧️ RAIN + 🌬️ GUSTY WINDS", "🌧️", "GUSTY WINDS"],
+    ["💨 SMOKE / SQUALLS", "💨", "SQUALLS"],
+  ]) {
+    const alert = alerts.resolveWxAlertDisplay({ text, tone: "red", flash: true });
+    const html = render({ segments: [alert], placement: "current", sourceStamp: "151740Z" });
+    assert.equal(alert.icon, weatherIcon);
+    assert.match(html, new RegExp(`</svg>${windText}`));
+    assert.equal(html.match(/stroke="#72DDFF"/g)?.length, 1);
+    assert.doesNotMatch(alert.text, /💨|🌬/);
+    assert.match(html, /alert-flash/);
+    assert.match(html, /OBS 151740Z/);
+  }
+  for (const text of ["💨 SMOKE", "🌬️ MICROBURST ALERT", "🌧️ RAIN / 🌬️ MICROBURST ALERT", "NO WIND SHEAR ADVISORIES"]) {
+    const html = render({ segments: [alerts.resolveWxAlertDisplay({ text })] });
+    assert.doesNotMatch(html, /#72DDFF|🌬/);
+  }
+});
+
 test("wind header and ATIS shear strip use the wind symbol and preserve separate microburst wording", () => {
   const windPanel = page.slice(page.indexOf('<article className="wind-card panel">'),page.indexOf('bird-card panel'));
   assert.match(windPanel, /<WindSymbol [^>]*\/>WIND & FLIGHT CAT/);
