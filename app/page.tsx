@@ -30,7 +30,7 @@ import WindInstrument from "./WindInstrument";
 import SceneryWindsock from "./SceneryWindsock";
 import RunwayPlacement from "./RunwayPlacement";
 import { markRunwayOperationsLastKnown, normalizeRunwayOperations } from "./runwayOperations";
-import WeatherIcon from "./WeatherIcon";
+import WeatherIcon, { WindSymbol } from "./WeatherIcon";
 import FutureWxCard from "./FutureWxCard";
 import { futureWxTaf, futureWxTimeline } from "./tafHandoff";
 import { readHourlyTemperatures, eventTemperatureF } from "./forecastTemperature";
@@ -812,11 +812,11 @@ export default function Home() {
           </div>
         </article>
         <article className="wind-card panel">
-          <div className="panel-title"><span>WIND & FLIGHT CAT</span></div>
+          <div className="panel-title"><span><WindSymbol className="wind-label-symbol" />WIND & FLIGHT CAT</span></div>
           <div className="wind-main-stacked">
             <WindInstrument wind={effectiveWind} nowMs={now.getTime()} reduced={reduced} />
             {windShear&&<div className="wind-shear-strip" role="status" aria-atomic="true" data-stale={windShear.stale} data-microburst={windShear.microburst} title={`${windShear.stale?"Last reported ":""}${windShear.microburst?"Microburst":"Wind shear"} ${windShear.alertOnly?"alert":"advisory"} · ATIS ${windShear.letter}${windShear.stale?" stale":""}`}>
-              <strong>{windShear.microburst?"MICROBURST":"WIND SHEAR"} {windShear.alertOnly?"ALERT":"ADV"}</strong><small>{windShear.stale?`ATIS ${windShear.letter} STALE`:`ATIS ${windShear.letter}`}</small>
+              <strong>{!windShear.microburst&&<WindSymbol className="wind-label-symbol" />}{windShear.microburst?"MICROBURST":"WIND SHEAR"} {windShear.alertOnly?"ALERT":"ADV"}</strong><small>{windShear.stale?`ATIS ${windShear.letter} STALE`:`ATIS ${windShear.letter}`}</small>
             </div>}
             <div className="wind-flight-meta-centered">
               <span className="flight-cat-pill" style={{ borderColor: flightDisplayColor, color: flightDisplayColor, background: `${flightDisplayColor}22` }}>{!currentReadings.usesOps && !currentPresentation.simulated && metarState === "STALE" ? "STALE" : flightCat.cat}</span>

@@ -24,7 +24,7 @@ const render = (props = {}) => renderToStaticMarkup(React.createElement(Warning,
 const visibleText = html => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 test("wind alerts and squalls use the cyan wind symbol while smoke retains its original icon", () => {
-  for (const text of ["SQ", "LLWS", "💨 SQ", "🌬️ LLWS"]) {
+  for (const text of ["SQ", "SQUALLS", "LLWS", "WS", "💨 SQ", "🌬️ LLWS", "GUSTY WINDS", "WIND GUSTS 28 KT", "GUSTS 32 KT", "PSBL HIGH WINDS", "STRONG WINDS", "WIND SHEAR", "PSBL LWR LVL WINDSHEAR"]) {
     const html = render({ segments: [alerts.resolveWxAlertDisplay({ text })] });
     assert.match(html, /stroke="#72DDFF"/);
     assert.doesNotMatch(html, /💨|🌬/);
@@ -44,6 +44,29 @@ test("Future WX wind rows and SQ pictograms use the same three strokes", () => {
   assert.equal(html.match(/<path /g)?.length, 9);
   assert.match(squall, /stroke="#72DDFF"/);
   assert.equal(squall.match(/<path /g)?.length, 3);
+});
+
+test("wind header and ATIS shear strip use the wind symbol and preserve separate microburst wording", () => {
+  const windPanel = page.slice(page.indexOf('<article className="wind-card panel">'),page.indexOf('bird-card panel'));
+  assert.match(windPanel, /<WindSymbol [^>]*\/>WIND & FLIGHT CAT/);
+  assert.match(windPanel, /!windShear\.microburst&&<WindSymbol [^>]*\/>/);
+  assert.match(windPanel, /"MICROBURST":"WIND SHEAR"/);
+});
+
+test("Future WX uses one wind glyph for shear and gusts and preserves the main rain pictogram", () => {
+  const Card = loadComponent(componentSource("FutureWxCard"), { "./WeatherIcon": icons }).default;
+  const row = { id: "event", start: 0, stamp: "10–11", label: "GUSTY WINDS", windIcon: true,
+    windLabel: "300 @ 14 G20 kts", windSignificant: true, codes: [], theme: "clear", detail: "" };
+  const shear = { ...row, windIcon: false, label: "LOW-LEVEL WIND SHEAR", shearLabel: "170 @ 45 kts at 2,000 ft AGL" };
+  const rain = { windIcon: false, label: "RAIN", theme: "rain", codes: ["RA"] };
+  for (const event of [row, shear, { ...row, ...rain }, { ...shear, ...rain }]) {
+    const html = renderToStaticMarkup(React.createElement(Card, { rows: [event], nightAt: () => false, temperatureAt: () => null }));
+    assert.equal(html.match(/stroke="#72DDFF"/g)?.length, 1);
+    assert.equal(html.includes("wx-pictogram"), !!event.codes.length);
+    assert.equal(html.includes("future-wx-wind"), !event.codes.length);
+    assert.ok(html.includes(event.windLabel));
+    if (event.shearLabel) assert.ok(html.includes(event.shearLabel));
+  }
 });
 
 test("shared warning preserves source message words and Zulu windows without parsing or relabeling as forecast", () => {

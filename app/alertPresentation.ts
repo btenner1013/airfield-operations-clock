@@ -225,9 +225,11 @@ export function resolveWxAlertDisplay(input: WxAlertDisplayInput): WxAlertDispla
     shouldPulse = false;
   }
 
+  // Legacy summaries can spell out a wind hazard without an icon or code.
+  const windLabel = /^(?:(?:PSBL|POSSIBLE) )?(?:(?:GUSTY|HIGH|STRONG) WINDS?|(?:WIND )?GUSTS?|(?:LOW[- ]LEVEL |LWR LVL )?WIND[- ]?SHEAR|LLWS|WS|SQUALLS?)\b/i.test(split.text);
   const icon = category === "fog" || category === "mist"
     ? iconForCategory(category)
-    : clean(input.icon) || split.icon || iconForCategory(category);
+    : clean(input.icon) || split.icon || iconForCategory(category) || (windLabel ? "wind" : null);
   return {
     text: split.text,
     // Older feeds also use the puff for smoke. Keep that separate from wind.

@@ -1,4 +1,4 @@
-import WeatherIcon, { WindSymbol } from "./WeatherIcon";
+import WeatherIcon, { WindSymbol, resolveWeatherIconFamily } from "./WeatherIcon";
 import type { FutureWxEvent } from "./futureWxEvents";
 
 // Style the category, not the rest of a hazard label or the forecast time.
@@ -28,10 +28,20 @@ function forecastStamp(row:FutureWxEvent) {
   </span>;
 }
 
+// A mixed forecast keeps its primary weather pictogram. Put the wind
+// symbol on the relevant detail only when the icon column is already in use.
+const windHeadline=(row:FutureWxEvent)=>row.windIcon||!!row.shearLabel&&!row.codes.length;
+const windDetail=(row:FutureWxEvent)=>!windHeadline(row)&&resolveWeatherIconFamily(row.theme,row.codes)!=="squall";
+function surfaceWind(row:FutureWxEvent){
+  return <span className="future-wx-surface-wind" data-significant={row.windSignificant}>
+    {row.windSignificant&&!row.shearLabel&&windDetail(row)&&<WindSymbol className="wind-label-symbol" />}{row.windLabel}
+  </span>;
+}
+
 export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt,temperatureAt}:{
   rows:FutureWxEvent[]; empty:string|null; recoveryStatus?:string; retained:boolean; nightAt:(iso:string)=>boolean; temperatureAt:(row:FutureWxEvent)=>number|null
 }) {
-  const iconFor=(row:FutureWxEvent)=>row.windIcon
+  const iconFor=(row:FutureWxEvent)=>windHeadline(row)
     ? <WindSymbol className="future-wx-wind" />
     : <WeatherIcon forecastShowerCloud condition={row.theme} codes={row.codes} night={nightAt(new Date(row.start).toISOString())}/>;
   const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0),0);
@@ -49,14 +59,14 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
         <div className="future-wx-copy">
           <strong className="future-wx-event-name" title={r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?r.label:undefined}>{r.probability!==undefined?colorFlightCategory(r.label.replace(/^PSBL /,"")) :r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?"VICINITY TSTMS + LIGHT SHOWERS":colorFlightCategory(r.label)}</strong>
           {(r.windLabel||parts.length>0)&&<span className="future-wx-detail">
-            {r.windLabel&&<span className="future-wx-surface-wind" data-significant={r.windSignificant}>{r.windLabel}</span>}
+            {r.windLabel&&surfaceWind(r)}
             {r.windLabel&&parts.length>0&&" · "}{parts.map((part,index)=>{
               const metric=r.metrics?.find(m=>m.text===part);
               return <span key={index}>{index>0&&" · "}{metric?metricPart(metric):colorFlightCategory(part)}</span>;
             })}
           </span>}
           {r.shearLabel&&<span className="future-wx-detail future-wx-shear" title="Forecast wind from this direction and at this speed at the stated height above ground">
-            {r.label!=="LOW-LEVEL WIND SHEAR"&&<strong>WIND SHEAR: </strong>}<span>{r.shearLabel}</span>
+            {r.label!=="LOW-LEVEL WIND SHEAR"&&<strong>{windDetail(r)&&<WindSymbol className="wind-label-symbol" />}WIND SHEAR: </strong>}<span>{r.shearLabel}</span>
           </span>}
         </div>
         {(!r.quietSummary||estimate!==null)&&<strong className="future-wx-est-temperature" title={estimate===null?"Forecast temperature unavailable":"Estimated temperature at the start of this forecast window, or the current hour if already active"}
@@ -66,13 +76,13 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
         {r.tempo?.map(t=><div className="future-wx-tempo" key={t.id}>
           {forecastStamp(t)}
           <span className="future-wx-icon" aria-hidden="true">{iconFor(t)}</span>
-          <span className="future-wx-detail"><b>{t.label}</b>{t.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={t.windSignificant}>{t.windLabel}</span></>}{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
+          <span className="future-wx-detail"><b>{t.label}</b>{t.windLabel&&<> · {surfaceWind(t)}</>}{t.metrics?.map(m=><Fragment key={m.kind}> · {metricPart(m)}</Fragment>)}</span>
         </div>)}
         {r.chances?.map(chance=><div className="future-wx-tempo future-wx-chance" key={chance.id}>
           {forecastStamp(chance)}
           <span className="future-wx-icon" aria-hidden="true">{iconFor(chance)}</span>
           <span className="future-wx-detail"><b>{chance.label.replace(/^PSBL /,"")}</b>
-            {chance.windLabel&&<> · <span className="future-wx-surface-wind" data-significant={chance.windSignificant}>{chance.windLabel}</span></>}
+            {chance.windLabel&&<> · {surfaceWind(chance)}</>}
             {detailParts(chance).map((part,index)=>{
               const metric=chance.metrics?.find(m=>m.text===part);
               return <Fragment key={index}> · {metric?metricPart(metric):colorFlightCategory(part)}</Fragment>;
