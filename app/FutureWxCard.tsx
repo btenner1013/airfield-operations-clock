@@ -1,4 +1,4 @@
-import WeatherIcon from "./WeatherIcon";
+import WeatherIcon, { WindSymbol } from "./WeatherIcon";
 import type { FutureWxEvent } from "./futureWxEvents";
 
 // Style the category, not the rest of a hazard label or the forecast time.
@@ -31,7 +31,9 @@ function forecastStamp(row:FutureWxEvent) {
 export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt,temperatureAt}:{
   rows:FutureWxEvent[]; empty:string|null; recoveryStatus?:string; retained:boolean; nightAt:(iso:string)=>boolean; temperatureAt:(row:FutureWxEvent)=>number|null
 }) {
-  const iconFor=(row:FutureWxEvent)=><WeatherIcon forecastShowerCloud condition={row.theme} codes={row.codes} night={nightAt(new Date(row.start).toISOString())}/>;
+  const iconFor=(row:FutureWxEvent)=>row.windIcon
+    ? <WindSymbol className="future-wx-wind" />
+    : <WeatherIcon forecastShowerCloud condition={row.theme} codes={row.codes} night={nightAt(new Date(row.start).toISOString())}/>;
   const lines=rows.reduce((count,row)=>count+1+(row.tempo?.length??0)+(row.chances?.length??0),0);
   return <article className="forecast-card panel future-wx-card">
     <div className="panel-title">
@@ -42,7 +44,7 @@ export default function FutureWxCard({rows,empty,recoveryStatus,retained,nightAt
       {rows.map(r=>{const estimate=temperatureAt(r), parts=detailParts(r);return <Fragment key={r.id}><div className="future-wx-event" data-tone={r.tone} data-quiet={r.quietSummary||undefined} data-board-hazard={r.boardTop||undefined}>
         {forecastStamp(r)}
         {!r.quietSummary&&<span className="future-wx-icon" aria-hidden="true">
-          {r.windIcon?<span className="future-wx-wind">💨</span>:iconFor(r)}
+          {iconFor(r)}
         </span>}
         <div className="future-wx-copy">
           <strong className="future-wx-event-name" title={r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?r.label:undefined}>{r.probability!==undefined?colorFlightCategory(r.label.replace(/^PSBL /,"")) :r.label==="TSTMS IN THE VICINITY & LIGHT RAIN SHOWERS"?"VICINITY TSTMS + LIGHT SHOWERS":colorFlightCategory(r.label)}</strong>

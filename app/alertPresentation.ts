@@ -147,7 +147,8 @@ function iconForCategory(category: string): string | null {
   if (category === "haze") return "🌫️";
   if (category === "ash") return "🌋";
   if (category === "tornado") return "🌪️";
-  if (category === "smoke" || category === "squall" || category === "wind_shear") return "💨";
+  if (category === "smoke") return "💨";
+  if (category === "squall" || category === "wind_shear" || category === "wind") return "wind";
   return null;
 }
 
@@ -224,9 +225,13 @@ export function resolveWxAlertDisplay(input: WxAlertDisplayInput): WxAlertDispla
     shouldPulse = false;
   }
 
+  const icon = category === "fog" || category === "mist"
+    ? iconForCategory(category)
+    : clean(input.icon) || split.icon || iconForCategory(category);
   return {
     text: split.text,
-    icon: category==="fog"||category==="mist"?iconForCategory(category):clean(input.icon) || split.icon || iconForCategory(category),
+    // Older feeds also use the puff for smoke. Keep that separate from wind.
+    icon: category !== "smoke" && /^(?:💨|🌬)\uFE0F?$/u.test(icon ?? "") ? "wind" : icon,
     severity: severityForTone(tone),
     colorClass: wxColorClass(tone),
     shouldPulse,

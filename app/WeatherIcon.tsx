@@ -72,6 +72,15 @@ function Drops({ freezing = false, drizzle = false }: { freezing?: boolean; driz
   const xs = freezing ? [34, 51] : [32, 54, 76];
   return <g data-part={drizzle ? "drizzle" : "rain"} fill={freezing ? "#8bd8f3" : "#33a7e2"}>{xs.map((x, i) => drizzle ? <g key={x}><circle cx={x} cy={57 + i % 2 * 3} r="2.7" /><circle cx={x - 3} cy={69 + i % 2 * 3} r="2.7" /></g> : <path key={x} d={`M${x} 52c-1 5-7 11-7 15a4.5 4.5 0 0 0 9 0c0-4-2-10-2-15Z`} />)}</g>;
 }
+export function WindSymbol({ className, size = "1.15em" }: { className?: string; size?: number | string }) {
+  return <svg className={className} viewBox="0 0 32 32" width={size} height={size} fill="none" aria-hidden="true" focusable="false">
+    <g stroke="#72DDFF" strokeWidth="2.55" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 11.25H15A3.8 3.8 0 1 0 11.2 7.45" />
+      <path d="M2.25 16.3H25A4.1 4.1 0 1 0 20.9 12.2" />
+      <path d="M7.5 21.35H19.2A3.6 3.6 0 1 1 15.6 24.95" />
+    </g>
+  </svg>;
+}
 function WindLines({ low = false }: { low?: boolean }) {
   return <g data-part="wind" fill="none" stroke="#c8b088" strokeWidth="3.7" strokeLinecap="round" transform={low ? "translate(0 20) scale(1 .65)" : undefined}><path d="M15 29H70C86 29 85 13 75 15M25 43H91M12 57H65C79 57 80 70 70 71" /></g>;
 }
@@ -90,7 +99,7 @@ function PhenomenonGlyph({ family, night }: { family: WeatherIconFamily; night: 
   if (family === "volcanic-ash") return <g data-part="ash"><path d="M28 34C9 34 12 15 27 17 28 4 45 2 51 14 63 3 78 9 78 20 96 13 103 35 85 36H28Z" fill="#8d949d" stroke="#bcc2c9" strokeWidth="2.5" /><path d="m29 43-4 7 8-1Zm22-3-3 8 7-2Zm25 2-4 6 9 1Zm-38 12-3 7 8-1Zm43 1-2 7 8-3Z" fill="#bdc2c8" /><path d="m31 78 20-24h9l20 24M48 58l7 4 8-4" fill="#737d89" stroke="#b7bec7" strokeWidth="3" strokeLinejoin="round" /></g>;
   if (family === "dust-whirls") return <g data-part="dust-whirl" fill="none" stroke="#c9aa79" strokeWidth="4" strokeLinecap="round"><path d="M22 17c49-15 83 10 43 18-53 11-65 25-21 29 24 3 31 7 9 13M14 43h10M86 56h9" /><Grains low /></g>;
   if (family === "spray") return <g data-part="spray" fill="none" stroke="#8dcde0" strokeWidth="4" strokeLinecap="round"><path d="M15 69c18 0 30-14 34-31 2-12 17-17 26-11-18 1-20 12-13 20 7 10 18 12 31 12M15 76h78" /><g fill="#9edced" stroke="none"><circle cx="71" cy="12" r="3" /><circle cx="88" cy="24" r="3" /><circle cx="95" cy="40" r="3" /><circle cx="52" cy="17" r="2.5" /></g></g>;
-  if (family === "squall") return <g data-part="squall-wind" fill="none" stroke="#b5d3dd" strokeWidth="5" strokeLinecap="round"><path d="M10 23h55c20 0 17-20 5-16M21 41h71M9 59h52c22 0 21 22 6 17M76 33l17 8-17 8" /></g>;
+  if (family === "squall") return <g data-part="squall-wind" transform="translate(13 0)"><WindSymbol size={82} /></g>;
   if (family === "funnel-cloud" || family === "tornado") return <g data-part="funnel"><Cloud /><g fill="none" stroke="#b8c7d1" strokeWidth="4" strokeLinecap="round"><path d="M30 51h48M37 59h35M43 67h22M49 75h10" />{family === "tornado" && <path d="M37 79h33M29 73l-5 2M79 73l5 2" />}</g></g>;
   if (family === "ice-crystals") return <g data-part="ice-crystals"><Snowflake x={50} y={39} size={24} /><path d="m20 17-4 7 4 7 4-7Zm66 35-5 9 5 9 5-9Z" fill="#b7e5f5" /></g>;
   if (family === "blowing-snow" || family === "drifting-snow") return <g data-part="windblown-snow"><g fill="none" stroke="#bad4e2" strokeWidth="3.5" strokeLinecap="round"><path d={family === "drifting-snow" ? "M12 54h60M33 68h60" : "M12 20h69M30 42h65M11 65h42"} /></g><Snowflake x={24} y={family === "drifting-snow" ? 68 : 40} size={10} /><Snowflake x={74} y={66} size={10} />{family === "drifting-snow" && <path d="M13 78h82" stroke="#8baebe" strokeWidth="3" />}</g>;

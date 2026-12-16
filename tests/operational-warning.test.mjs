@@ -7,16 +7,44 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import * as alerts from "../app/alertPresentation.ts";
 const require = createRequire(import.meta.url);
-const source = readFileSync(new URL("../app/OperationalWarning.tsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../app/operational-warnings.css", import.meta.url), "utf8");
 const cohesion = readFileSync(new URL("../app/board-cohesion.css", import.meta.url), "utf8");
 const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
-const mod = { exports: {} };
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
-new Function("require", "module", "exports", compiled)(id => id === "./alertPresentation" ? alerts : require(id), mod, mod.exports);
-const Warning = mod.exports.default;
+const componentSource = name => readFileSync(new URL(`../app/${name}.tsx`, import.meta.url), "utf8");
+const source = componentSource("OperationalWarning");
+function loadComponent(source, imports = {}) {
+  const mod = { exports: {} };
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  new Function("require", "module", "exports", compiled)(id => imports[id] ?? require(id), mod, mod.exports);
+  return mod.exports;
+}
+const icons = loadComponent(componentSource("WeatherIcon"));
+const Warning = loadComponent(source, { "./alertPresentation": alerts, "./WeatherIcon": icons }).default;
 const render = (props = {}) => renderToStaticMarkup(React.createElement(Warning, { kind: "weather", text: "-RA PSBL 12-13Z", tone: "blue", pulse: false, flash: false, ...props }));
 const visibleText = html => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+test("wind alerts and squalls use the cyan wind symbol while smoke retains its original icon", () => {
+  for (const text of ["SQ", "LLWS", "💨 SQ", "🌬️ LLWS"]) {
+    const html = render({ segments: [alerts.resolveWxAlertDisplay({ text })] });
+    assert.match(html, /stroke="#72DDFF"/);
+    assert.doesNotMatch(html, /💨|🌬/);
+  }
+  const smoke = render({ segments: [alerts.resolveWxAlertDisplay({ text: "FU" })] });
+  assert.match(smoke, /💨/);
+  assert.doesNotMatch(smoke, /#72DDFF/);
+});
+
+test("Future WX wind rows and SQ pictograms use the same three strokes", () => {
+  const Card = loadComponent(componentSource("FutureWxCard"), { "./WeatherIcon": icons }).default;
+  const row = { id: "wind", stamp: "10–11", label: "GUSTS", windIcon: true, detail: "" };
+  const rows = [{ ...row, tempo: [{ ...row, id: "tempo" }], chances: [{ ...row, id: "prob" }] }];
+  const html = renderToStaticMarkup(React.createElement(Card, { rows, temperatureAt: () => null }));
+  const squall = renderToStaticMarkup(React.createElement(icons.default, { condition: "neutral", codes: ["SQ"] }));
+  assert.equal(html.match(/class="future-wx-wind"/g)?.length, 3);
+  assert.equal(html.match(/<path /g)?.length, 9);
+  assert.match(squall, /stroke="#72DDFF"/);
+  assert.equal(squall.match(/<path /g)?.length, 3);
+});
 
 test("shared warning preserves source message words and Zulu windows without parsing or relabeling as forecast", () => {
   for (const text of ["-RA PSBL 12-13Z", "TSRA WARNING 15 OCT 21–22Z", "VCSH PSBL 29 JUL 05–06Z", "UNCLASSIFIED SOURCE MESSAGE +RAW/123Z", "TS OVER FIELD"]) {

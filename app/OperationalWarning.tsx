@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { OPS_ALERT_COLORS, type WxAlertDisplay } from "./alertPresentation";
+import { WindSymbol } from "./WeatherIcon";
 
 type WarningTone = keyof typeof OPS_ALERT_COLORS;
 export type OperationalWarningProps = {
@@ -50,7 +51,9 @@ export default function OperationalWarning({ kind, placement, segments, text, ic
       const segmentTone = segment.colorClass.slice(6);
       const segmentColor = OPS_ALERT_COLORS[segmentTone as WarningTone] || color;
       return <div key={index} className={`ops-warning-body${multiple && segment.shouldPulse ? " segment-pulse" : ""}${multiple && segment.shouldFlash ? " segment-flash" : ""}`} data-segment={index} data-tone={segmentTone} style={{ display: "flex", alignItems: "flex-start", gap: 7, minWidth: 0 }}>
-        {segment.icon && <span className="ops-warning-icon" aria-hidden="true" style={{ display: "flex", flexShrink: 0, fontSize: 19, lineHeight: 1.15 }}>{segment.icon}</span>}
+        {segment.icon && <span className="ops-warning-icon" aria-hidden="true" style={{ display: "flex", flexShrink: 0, fontSize: 19, lineHeight: 1.15 }}>
+          {segment.icon === "wind" ? <WindSymbol /> : segment.icon}
+        </span>}
         <strong className="ops-warning-text" style={{ display: "block", minWidth: 0, color: segmentColor, fontFamily: "Consolas, monospace", fontSize: 18, fontWeight: 800, lineHeight: 1.18, letterSpacing: ".015em", whiteSpace: "normal", overflowWrap: "anywhere", fontVariantNumeric: "tabular-nums" }}>{segment.presentationText ?? segment.text}</strong>
       </div>;
     })}
