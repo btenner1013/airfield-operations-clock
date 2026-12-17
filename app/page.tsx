@@ -23,7 +23,7 @@ import "./clock-rvr.css";
 import { readWindShearAtis, advanceWindShear, presentWindShear } from "./windShear";
 import type { CloudCoverage, Forecast, SolarDay, Theme, Weather, WeatherFetchResult } from "./weatherTypes";
 import { sceneFor, sceneForEffects, type SolarPhase } from "./wallpaper";
-import { isFlybyWeatherAllowed } from "./flyby";
+import { flybyPolicy } from "./flyby";
 import { applyNwsPrecipitation, describePrecipitationSource, parseNwsHourlyPrecipitation } from "./nwsPrecipitation";
 import { isLastKnownAtisWind, parseStandardWind, resolveCurrentWind, type CurrentWindRecord } from "./currentWind";
 import WindInstrument from "./WindInstrument";
@@ -173,7 +173,8 @@ function resolveCurrentLightning(ops:OpsBoardWeather, metarFallback:LightningRep
   if (sev && sev in levelMap) {
     const level=levelMap[sev];
     const opsSource=(ops.lightningSource||"").toUpperCase(), sourceTime=opsSource==="ATIS"?ops.atisObservedZ||null:ops.metarObservedZ||null;
-    const lightningFetchStatus=opsSource==="ATIS"?ops.atisFetchStatus:ops.metarFetchStatus, isStale=/STALE|USED_LAST_GOOD/.test(String(lightningFetchStatus||"").toUpperCase());
+    const lightningFetchStatus=opsSource==="ATIS"?ops.atisFetchStatus:ops.metarFetchStatus;
+    const isStale=/STALE|LAST_GOOD/.test(String(lightningFetchStatus||"").toUpperCase()) || opsSource==="ATIS"&&ops.atisSourceIsCurrent===false;
     if (level === "none") return {...NO_LIGHTNING,source:"ops-feed",sourceTime,isStale};
     const toneRaw=ops.lightningTone?.toLowerCase();
     const tone:LightningTone=toneRaw==="red"||toneRaw==="blue"||toneRaw==="green"||toneRaw==="yellow"?toneRaw:metarFallback.tone;
@@ -194,7 +195,7 @@ function resolveCurrentLightning(ops:OpsBoardWeather, metarFallback:LightningRep
       sourceTime
     };
   }
-  return {...metarFallback,sourceTime:ops.metarObservedZ||null,isStale:/STALE|USED_LAST_GOOD/.test(String(ops.metarFetchStatus||"").toUpperCase())};
+  return {...metarFallback,sourceTime:ops.metarObservedZ||null,isStale:/STALE|LAST_GOOD/.test(String(ops.metarFetchStatus||"").toUpperCase())};
 }
 async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSignal):Promise<WeatherFetchResult & {opsSnapshot?:OpsBoardWeather|null}> {
   const feed=readOpsWeatherFeeds(CONFIG.opsBoardWeatherUrl,signal);
@@ -373,7 +374,7 @@ export default function Home() {
   
   // Spawning controls for single C-17 photo flyby
   const activeFlybyRemovalRef = useRef<number | null>(null);
-  // The weather answer is captured when a pass is launched, never re-read mid-transit.
+  // Routine category changes apply at the next launch.
   const flybyAllowedRef = useRef(false);
   const [flybySlot, setFlybySlot] = useState(0);
   
@@ -388,27 +389,6 @@ export default function Home() {
       setActiveFlyby(curr => (curr?.id === newId ? null : curr));
     }, duration * 1000);
   }, [debugFlybyDir]);
-
-  useEffect(() => {
-    if (debugFlybyEnabled === false) {
-      setActiveFlyby(null);
-      return;
-    }
-    // An airborne pass owns the screen until its own removal timer clears it.
-    if (activeFlyby) return;
-
-    const scheduleNext = () => {
-      const delayMs = 15000 + Math.random() * 15000; // 15s - 30s interval
-      return window.setTimeout(() => {
-        // Weather is consulted here rather than at render, so a mid-transit change can no
-        // longer make an aircraft vanish or pop in halfway across the sky.
-        if (debugFlybyEnabled === true || flybyAllowedRef.current) triggerSpawn();
-        else setFlybySlot(slot => slot + 1);
-      }, delayMs);
-    };
-    const timerId = scheduleNext();
-    return () => clearTimeout(timerId);
-  }, [activeFlyby, debugFlybyEnabled, triggerSpawn, flybySlot]);
 
   useEffect(()=>{
     const q=new URLSearchParams(location.search), sim=q.get("debugWeather") as Theme|null, simPhase=q.get("debugTime"), simBird=q.get("debugBwc")?.toUpperCase(), simMoon=q.get("debugMoonPhase"); if(sim&&DEBUG_THEMES.includes(sim)) setDebug(sim); if(simPhase==="day"||simPhase==="night"||simPhase==="sunrise"||simPhase==="sunset") setDebugPhase(simPhase); if(simBird==="LOW"||simBird==="MODERATE"||simBird==="SEVERE") setDebugBird(simBird); if(simMoon) setDebugMoon(simMoon);
@@ -738,8 +718,29 @@ export default function Home() {
     wind:!currentPresentation.simulated&&isCurrentObservedWind(effectiveWind,now.toISOString())?effectiveWind:null,
     available:!currentPresentation.simulated&&(metarState==="CURRENT"||sceneWeather!==weather)&&currentPresentation.condition!=="neutral"
   }, weather.tafFetchStatus==="OK"&&feed!=="OFFLINE"?forecastAlertRecords:[],CONFIG.timeZone);
-  const flybyAllowed = isFlybyWeatherAllowed(weather, flightCat);
+  const { eligible: flybyAllowed, paused: flybyPaused } = flybyPolicy({
+    category: flightCat.cat, reducedMotion: reduced,
+    currentAtis: weather.wxAlertSourceContext?.atisSourceIsCurrent === true,
+    alerts: currentAlertSegments, windShear,
+    lightning: { ...lightningDisplay, level: lightning.level },
+  });
   useEffect(()=>{ flybyAllowedRef.current = flybyAllowed; },[flybyAllowed]);
+  useEffect(() => {
+    if (debugFlybyEnabled === false || flybyPaused) {
+      if (activeFlybyRemovalRef.current !== null) window.clearTimeout(activeFlybyRemovalRef.current);
+      activeFlybyRemovalRef.current = null;
+      setActiveFlyby(null);
+      return;
+    }
+    if (activeFlyby) return;
+
+    const delayMs = 15000 + Math.random() * 15000;
+    const timerId = window.setTimeout(() => {
+      if (debugFlybyEnabled === true || flybyAllowedRef.current) triggerSpawn();
+      else setFlybySlot(slot => slot + 1);
+    }, delayMs);
+    return () => window.clearTimeout(timerId);
+  }, [activeFlyby, debugFlybyEnabled, flybyPaused, triggerSpawn, flybySlot]);
   const moonInfo = useMemo(() => resolveMoonPreview(getMoonPhase(now), debugMoon), [now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), debugMoon]);
 
   const applyWeatherDemo=(demo:WeatherDemo)=>{
@@ -761,7 +762,7 @@ export default function Home() {
     data-winddir={effWindDir??"VRB"} data-wind={effWindSpd} data-nx={atmosphere.windX.toFixed(2)} data-ny={atmosphere.windY.toFixed(2)}>
     <div className="sky" aria-hidden="true">{solarReady&&<div className="solar-wallpaper-stack">{solarLayers.map((layer,index)=><i key={layer.src} className="solar-wallpaper-plate" data-scene={layer.scene} data-weight={layer.weight.toFixed(5)} style={{backgroundImage:`url(${layer.src})`,opacity:solarAlphas[index]}}/>)}</div>}<i className="sky-base" style={{backgroundImage:`url(${imageBase}/assets/backgrounds/${aScene}.png)`,opacity:active==="a"?1:0}}/><i className="sky-base" style={{backgroundImage:`url(${imageBase}/assets/backgrounds/${bScene}.png)`,opacity:active==="b"?1:0}}/><i className="cloud-field"><i className="cloud-layer cl-high"/><i className="cloud-layer cl-mid"/><i className="cloud-layer cl-low"/></i><RunwaySceneLights poleScene={poleScene} nightActive={phase==="night"} night={continuousSolar?lighting.night:phase==="night"?1:0}
       category={observedLightingWeather?flightCat.cat:"UNAVAILABLE"} observedWeather={lightingPhenomena}
-      foggy={lightingFog} wet={lightingWet} snow={lightingSnow} vis={observedLightingWeather?effVisibility:null} intensity={fx.intensity}/><PrecipCanvas solarLayers={solarReady?solarLayers:undefined} solarFilter={solarReady?solarFilter:undefined} nightStrength={continuousSolar?lighting.night:undefined} warmStrength={continuousSolar?lighting.warm:undefined} phase={phase} spec={fxSpec} atmosphere={atmosphere} backgroundSrc={`${imageBase}/assets/backgrounds/${activeWallpaper}.png`} paused={false} night={phase==="night"}/><i className="obscuration-field"><b/><b/><b/></i>{activeFlyby && debugFlybyEnabled !== false && (<i className="air-traffic"><span className={`flyby flyby-${activeFlyby.direction}`} key={activeFlyby.id} style={{top:`${activeFlyby.top}%`,animationDuration:`${activeFlyby.duration}s`}}><span className="c17-photo-container"><img src={`${imageBase}/assets/c17-source-${activeFlyby.direction}.png`} alt="C-17 Globemaster III" className="c17-photo-img" /><span className="c17-photo-lights"><i className="beacon-tail-red"/><i className="beacon-belly-red"/><i className="nav-port-red"/><i className="nav-starboard-green"/><i className="strobe-wing-white port"/><i className="strobe-wing-white starboard"/></span></span></span></i>)}<SantaFlyby aircraft={activeFlyby} aircraftEligible={debugFlybyEnabled===true||(debugFlybyEnabled!==false&&flybyAllowed)} enabled={debugFlybyEnabled!==false&&!reduced&&clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null)&&santaInSeason(now.getTime())}/><i className="lightning-layer"><i className="lightning-glow"/><i className="lightning-horizon-glow"/><i className="lightning-bolt-overlay" style={{backgroundImage:`url(${imageBase}/lightning-bolt-isolated.png)`}}/></i><i className="pavement-reflection"/></div>
+      foggy={lightingFog} wet={lightingWet} snow={lightingSnow} vis={observedLightingWeather?effVisibility:null} intensity={fx.intensity}/><PrecipCanvas solarLayers={solarReady?solarLayers:undefined} solarFilter={solarReady?solarFilter:undefined} nightStrength={continuousSolar?lighting.night:undefined} warmStrength={continuousSolar?lighting.warm:undefined} phase={phase} spec={fxSpec} atmosphere={atmosphere} backgroundSrc={`${imageBase}/assets/backgrounds/${activeWallpaper}.png`} paused={false} night={phase==="night"}/><i className="obscuration-field"><b/><b/><b/></i>{activeFlyby && !flybyPaused && debugFlybyEnabled !== false && (<i className="air-traffic"><span className={`flyby flyby-${activeFlyby.direction}`} key={activeFlyby.id} style={{top:`${activeFlyby.top}%`,animationDuration:`${activeFlyby.duration}s`}}><span className="c17-photo-container"><img src={`${imageBase}/assets/c17-source-${activeFlyby.direction}.png`} alt="C-17 Globemaster III" className="c17-photo-img" /><span className="c17-photo-lights"><i className="beacon-tail-red"/><i className="beacon-belly-red"/><i className="nav-port-red"/><i className="nav-starboard-green"/><i className="strobe-wing-white port"/><i className="strobe-wing-white starboard"/></span></span></span></i>)}<SantaFlyby aircraft={activeFlyby} aircraftEligible={debugFlybyEnabled===true||(debugFlybyEnabled!==false&&flybyAllowed)} enabled={debugFlybyEnabled!==false&&!flybyPaused&&clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null)&&santaInSeason(now.getTime())}/><i className="lightning-layer"><i className="lightning-glow"/><i className="lightning-horizon-glow"/><i className="lightning-bolt-overlay" style={{backgroundImage:`url(${imageBase}/lightning-bolt-isolated.png)`}}/></i><i className="pavement-reflection"/></div>
     <SceneryWindsock wind={weather.currentWind} nowMs={now.getTime()} reduced={reduced} />
     <div className="shade"/>
     <NewYearFireworks mode={newYearFireworksMode(now.getTime(),clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null),reduced,fireworksEncoreEnabled)} year={celebrationYear(now.getTime(),fireworksEncoreEnabled)} night={phase==="night"}/>

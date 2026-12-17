@@ -1,58 +1,68 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isFlybyWeatherAllowed, FLYBY_MINIMUM_CEILING_FT, FLYBY_MINIMUM_VISIBILITY_SM } from "../app/flyby.ts";
+import { getFlightCategory } from "../app/currentSky.ts";
+import { flybyPolicy } from "../app/flyby.ts";
 
-const VFR={cat:"VFR"};
-const clear=over=>({visibilitySm:10,cloudCoverage:"CLR",cloudBaseFt:null,phenomena:[],currentLightning:{level:"none"},...over});
+const quiet = {
+  category: "VFR", reducedMotion: false, currentAtis: true, alerts: [], windShear: null,
+  lightning: { level: "none", sourceTime: "2026-12-17T12:54:00Z", isStale: false, isUnavailable: false },
+};
+const warning = {
+  scope: "current", severity: "warning", observationSource: "METAR",
+  sourceTime: "2026-12-17T12:54:00Z", stale: false,
+};
+const policy = over => flybyPolicy({ ...quiet, ...over });
+const allowed = { eligible: true, paused: false };
+const hold = { eligible: false, paused: true };
 
-test("a clear VFR field launches the flyby",()=>{
-  assert.equal(isFlybyWeatherAllowed(clear(),VFR),true);
-  assert.equal(isFlybyWeatherAllowed(clear({cloudCoverage:"FEW",cloudBaseFt:4000}),VFR),true);
-  // High thin cirrus in VFR still permits it; a low ceiling does not.
-  assert.equal(isFlybyWeatherAllowed(clear({cloudCoverage:"BKN",cloudBaseFt:20000}),VFR),true);
-  assert.equal(isFlybyWeatherAllowed(clear({cloudCoverage:"BKN",cloudBaseFt:FLYBY_MINIMUM_CEILING_FT}),VFR),true);
-  assert.equal(isFlybyWeatherAllowed(clear({cloudCoverage:"BKN",cloudBaseFt:FLYBY_MINIMUM_CEILING_FT-100}),VFR),false);
-  assert.equal(isFlybyWeatherAllowed(clear({cloudCoverage:"OVC",cloudBaseFt:3000}),VFR),false);
-});
-
-test("category and visibility minimums ground the flyby",()=>{
-  for(const cat of ["MVFR","IFR","LIFR"]) assert.equal(isFlybyWeatherAllowed(clear(),{cat}),false);
-  assert.equal(isFlybyWeatherAllowed(clear({visibilitySm:FLYBY_MINIMUM_VISIBILITY_SM}),VFR),true);
-  assert.equal(isFlybyWeatherAllowed(clear({visibilitySm:FLYBY_MINIMUM_VISIBILITY_SM-1}),VFR),false);
-  // An unreported visibility is not treated as a restriction.
-  assert.equal(isFlybyWeatherAllowed(clear({visibilitySm:null}),VFR),true);
-});
-
-test("only lightning near the field grounds the flyby, not a distant report",()=>{
-  // DSNT is 10 NM or more out; it used to suppress every pass.
-  assert.equal(isFlybyWeatherAllowed(clear({currentLightning:{level:"distant"}}),VFR),true);
-  for(const level of ["vicinity","station","severe"]) {
-    assert.equal(isFlybyWeatherAllowed(clear({currentLightning:{level}}),VFR),false);
+test("uses the displayed flight category for clear and cloudy VFR", () => {
+  for (const [visibility, ceiling, coverage] of [[10,null,"CLR"],[10,4000,"FEW"],[6,3500,"BKN"],[10,3500,"OVC"]]) {
+    assert.deepEqual(policy({ category: getFlightCategory(visibility,ceiling,coverage).cat }), allowed);
+  }
+  for (const category of ["MVFR","IFR","LIFR","UNAVAILABLE"]) {
+    assert.deepEqual(policy({ category }), { eligible: false, paused: false });
   }
 });
 
-test("suppression reads parsed body tokens, not raw remark text",()=>{
-  // Compound tokens matched no word-boundary alternative under the old raw-METAR regex.
-  for(const token of ["TSRA","+TSRA","-RA","RA","SN","BR","FG","VCTS","SHRA","GR"]) {
-    assert.equal(isFlybyWeatherAllowed(clear({phenomena:[token]}),VFR),false,`${token} should ground it`);
-  }
-  // Remarks describing an ended or distant storm no longer decide the outcome; with an
-  // empty body the field is clear and the pass launches.
-  const endedStorm=clear({rawMetar:"SPECI KMEM 172244Z 10005KT 10SM BKN200 BKN250 RMK TSB05E43 OCNL LTGCA DSNT SE",currentLightning:{level:"distant"}});
-  assert.equal(isFlybyWeatherAllowed(endedStorm,VFR),true);
+test("pauses for verified current WX warnings", () => {
+  assert.deepEqual(policy({ alerts: [warning] }), hold);
+  const atisWarning = { ...warning, observationSource: "ATIS" };
+  assert.deepEqual(policy({ alerts: [atisWarning] }), hold);
+  assert.deepEqual(policy({ alerts: [atisWarning], currentAtis: false }), allowed);
 });
 
-test("the launch decision is made once at spawn, never re-read mid-transit",()=>{
-  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
-  // Render must not gate on weather, or a refresh mid-pass makes the aircraft vanish.
-  assert.match(page,/\{activeFlyby && debugFlybyEnabled !== false && \(/);
-  assert.doesNotMatch(page,/isFlybyWeatherAllowed\(weather, flightCat\) \|\| debugFlybyEnabled/);
-  assert.match(page,/if \(debugFlybyEnabled === true \|\| flybyAllowedRef\.current\) triggerSpawn\(\);/);
-  // A skipped slot must re-arm, otherwise blocked weather ends the schedule permanently.
-  assert.match(page,/else setFlybySlot\(slot => slot \+ 1\);/);
-  assert.match(page,/\}, \[activeFlyby, debugFlybyEnabled, triggerSpawn, flybySlot\]\);/);
-  // Launch gap stays 15–30s; the user-requested brisker transit is 9–13s.
-  assert.match(page,/const delayMs = 15000 \+ Math\.random\(\) \* 15000;/);
-  assert.match(page,/const duration = 9 \+ Math\.random\(\) \* 4;/);
+test("forecast, stale, unverified, and informational alerts stay eligible", () => {
+  for (const variation of [
+    { scope: "forecast" }, { scope: "unverified" }, { stale: true }, { sourceTime: null },
+    { severity: "informational" }, { severity: "caution" },
+  ]) assert.deepEqual(policy({ alerts: [{ ...warning, ...variation }] }), allowed);
+});
+
+test("fresh near-field lightning pauses a pass", () => {
+  for (const level of ["vicinity", "station", "severe"]) {
+    const lightning = { ...quiet.lightning, level };
+    assert.deepEqual(policy({ lightning }), hold);
+    assert.deepEqual(policy({ lightning: { ...lightning, isStale: true } }), allowed);
+    assert.deepEqual(policy({ lightning: { ...lightning, isUnavailable: true } }), allowed);
+    assert.deepEqual(policy({ lightning: { ...lightning, sourceTime: null } }), allowed);
+  }
+  assert.deepEqual(policy({ lightning: { ...quiet.lightning, level: "distant" } }), allowed);
+});
+
+test("honors reduced motion and current ATIS shear or microburst", () => {
+  assert.deepEqual(policy({ reducedMotion: true }), hold);
+  assert.deepEqual(policy({ windShear: { stale: false } }), hold);
+  assert.deepEqual(policy({ windShear: { stale: true } }), allowed);
+});
+
+test("only a pause interrupts a pass; the normal scheduler keeps its cadence", () => {
+  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /\{activeFlyby && !flybyPaused && debugFlybyEnabled !== false && \(/);
+  assert.match(page, /if \(debugFlybyEnabled === false \|\| flybyPaused\)/);
+  assert.match(page, /if \(debugFlybyEnabled === true \|\| flybyAllowedRef\.current\) triggerSpawn\(\);/);
+  assert.match(page, /else setFlybySlot\(slot => slot \+ 1\);/);
+  assert.match(page, /\}, \[activeFlyby, debugFlybyEnabled, flybyPaused, triggerSpawn, flybySlot\]\);/);
+  assert.match(page, /const delayMs = 15000 \+ Math\.random\(\) \* 15000;/);
+  assert.match(page, /const duration = 9 \+ Math\.random\(\) \* 4;/);
 });
