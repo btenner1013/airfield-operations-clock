@@ -4,7 +4,7 @@ import { classifyMetarFreshness } from './weatherRefresh.ts';
 import { resolveCurrentWeatherReadings } from './currentWeatherTrends.ts';
 import type { Weather } from './weatherTypes';
 
-/** Use the board's selected observed hazard for scenery as well as its alert.
+/** Use the board's selected sky and observed hazards for the current weather scene.
  * Human labels (MIST) never drive effects: the verified aviation code (BR) does.
  * Forecasts, unknown timing and retained/stale reports remain display-only.
  */
@@ -23,20 +23,24 @@ export function observedSceneWeather(weather: Weather, nowMs: number): Weather {
     additions.push(...extractAviationPhenomena(code));
     atis ||= /\bATIS\b/.test(placed.text) || Array.isArray(record.sources) && record.sources.length === 1 && record.sources[0] === 'ATIS';
   }
-  if (!additions.length) return weather;
-  const metarCurrent = classifyMetarFreshness(weather.metarObsIso, nowMs).state === 'CURRENT';
-  const codes = [...new Set([...additions, ...(metarCurrent ? weather.phenomena || [] : [])])];
+  const selectedAtisSky = weather.currentOpsWeather?.atisSky;
+  if (!additions.length && !selectedAtisSky) return weather;
   const readings = resolveCurrentWeatherReadings(weather, nowMs);
+  const atisSky = readings.ceiling ? selectedAtisSky : null;
+  if (!additions.length && !atisSky) return weather;
+  const metarCurrent = classifyMetarFreshness(weather.metarObsIso, nowMs).state === 'CURRENT';
+  const metarCodes = metarCurrent && (!atisSky || weather.metarFetchStatus === 'OK') ? weather.phenomena || [] : [];
+  const codes = [...new Set([...additions, ...metarCodes])];
   const visibilitySm = readings.visibility?.value ?? (metarCurrent ? weather.visibilitySm : null);
   const operationalWeather = resolveOperationalWeather({
-    ...(metarCurrent ? weather.operationalWeather || {} : {}),
+    ...(atisSky ?? (metarCurrent ? weather.operationalWeather || {} : {})),
     codes, visibilitySm,
-    sourceKind: atis ? 'ATIS' : 'METAR',
+    sourceKind: atis || (atisSky && !codes.length) ? 'ATIS' : 'METAR',
   });
   return { ...weather, phenomena: codes, operationalWeather, condition: operationalWeather.condition,
     description: operationalWeather.label, visibilitySm,
     // CLR here disables cloud particles; the reported sky stays unknown in operationalWeather.
     // A current ATIS hazard must not reactivate expired METAR cloud layers.
-    cloudCoverage: metarCurrent ? weather.cloudCoverage : "CLR",
-    cloudBaseFt: metarCurrent ? weather.cloudBaseFt : null };
+    cloudCoverage: atisSky ? atisSky.cloudCoverage ?? "CLR" : metarCurrent ? weather.cloudCoverage : "CLR",
+    cloudBaseFt: atisSky ? atisSky.cloudBaseFt : metarCurrent ? weather.cloudBaseFt : null };
 }

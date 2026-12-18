@@ -1,4 +1,4 @@
-import { parseAviationSky } from "./aviationWeatherPriority.ts";
+import { parseAviationSky, type AviationSky } from "./aviationWeatherPriority.ts";
 import { parseMetarObservedAt } from "./weatherRefresh.ts";
 import type { Weather } from "./weatherTypes";
 
@@ -12,6 +12,7 @@ type ReportedMetric<T> = { value:T|null; display:string|null; source:SourceEvide
 export type CurrentOpsWeatherSnapshot = {
   updatedAt:string|null; referenceAt:string|null; lookbackHours:number|null; referenceSource:string|null; sampleCount:number|null;
   ceiling:ReportedMetric<CeilingReading>; visibility:ReportedMetric<number>; temperature:ReportedMetric<number>; dewPoint:ReportedMetric<number>;
+  atisSky?:AviationSky|null;
 };
 export type CurrentWeatherTrends = Record<CurrentTrendMetric,TrendComparison|null>;
 type CurrentReading<T> = { value:T; display:string; title:string };
@@ -82,21 +83,26 @@ function confirmedMetarUnlimited(data:Record<string,unknown>):boolean {
   return parseAviationSky(core).ceilingUnlimited;
 }
 
-function confirmedAtisUnlimited(data:Record<string,unknown>,source:SourceEvidence|null):boolean {
-  if(data.atisSourceIsCurrent!==true||data.atisCeilingFt!==null||source?.status!=="OK"||!source.observedAt) return false;
+function currentAtisWeatherBody(data:Record<string,unknown>,source:SourceEvidence|null):string|null {
+  if(data.atisSourceIsCurrent!==true||source?.status!=="OK"||!source.observedAt) return null;
   const raw=string(data.atisText)?.toUpperCase().replace(/\s+/g," ");
   const header=raw?.match(/^(?:K?MEM|MEMPHIS(?: INTL)?)\s+(?:(?:ARR(?:IVAL)?|DEP(?:ARTURE)?)\s+)?(?:D-)?ATIS\s+(?:(?:ARR(?:IVAL)?|DEP(?:ARTURE)?)\s+)?INFO(?:RMATION)?\s+([A-Z])\s+(\d{4})Z\b/);
-  if(!raw||!header) return false;
+  if(!raw||!header) return null;
   const [prefix,letter,hhmm]=header;
-  if(hhmm!==source.observedAt.slice(11,16).replace(":","")) return false;
-  if(data.atisReportedLetter!=null&&string(data.atisReportedLetter)?.toUpperCase()!==letter) return false;
-  if(data.atisReportIdentity!=null&&string(data.atisReportIdentity)?.toUpperCase()!==`${letter}:${hhmm}Z`) return false;
+  if(hhmm!==source.observedAt.slice(11,16).replace(":","")) return null;
+  if(data.atisReportedLetter!=null&&string(data.atisReportedLetter)?.toUpperCase()!==letter) return null;
+  if(data.atisReportIdentity!=null&&string(data.atisReportIdentity)?.toUpperCase()!==`${letter}:${hhmm}Z`) return null;
 
   // This decision belongs to the selected ATIS weather body. Relay notices,
   // approach text, and appended copies of METAR are outside that observation.
-  const body=raw.slice(prefix.length).split(/\b(?:A\d{4}|ALTIMETER|RMKS?|REMARKS?|NOTAMS?|NOTICE|TEXT FOR ATIS|SEND KMEM|METAR|SPECI|ADVISE|ADVS|ILS|VISUAL APPROACH|RUNWAY|RWY|RY)\b/)[0];
+  return raw.slice(prefix.length).split(/\b(?:A\d{4}|ALTIMETER|RMKS?|REMARKS?|NOTAMS?|NOTICE|TEXT FOR ATIS|SEND KMEM|METAR|SPECI|ADVISE|ADVS|ILS|VISUAL APPROACH|RUNWAY|RWY|RY)\b/)[0]
+    .replace(/\b(FEW|SCT|BKN|OVC|VV)\s+(\d{3}(?:CB|TCU)?)(?![\w/])/g,"$1$2");
+}
+
+function confirmedAtisUnlimited(data:Record<string,unknown>,body:string|null):boolean {
+  if(data.atisCeilingFt!==null||!body) return false;
   const clearText=/\b(?:SKY CLEAR|CEILING (?:IS )?UNLIMITED)\b/g;
-  const sky=body.replace(clearText,"").replace(/\b(FEW|SCT)\s+(\d{3}(?:CB|TCU)?)(?![\w/])/g,"$1$2");
+  const sky=body.replace(clearText,"");
   if(/\b(?:BKN|OVC|VV)[A-Z0-9/]*\b|\b(?:BROKEN|OVERCAST|VERTICAL VISIBILITY|CEILING|OBSCUR[A-Z]*)\b/.test(sky)) return false;
   const tokens=sky.split(/[\s.,;=]+/);
   const skyToken=/^(?:(?:FEW|SCT)\d{3}(?:CB|TCU)?|CLR|SKC|NSC|NCD|CAVOK)$/;
@@ -111,6 +117,7 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
   if(!keys.some(key=>Object.prototype.hasOwnProperty.call(data,key))) return undefined;
   const sources=object(data.obsFieldSources);
   let ceilingValue:CeilingReading|null=null,ceilingSource=sourceEvidence(data,sources.ceiling),ceilingDisplay:string|null=null;
+  const atisBody=ceilingSource?.source==="ATIS"?currentAtisWeatherBody(data,ceilingSource):null;
   const feet=inRange(data.ceilingFt,0,100000);
   if(feet!==null&&Number.isInteger(feet)) {
     const label=string(data.ceilingDisplay);
@@ -118,7 +125,7 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
       ceilingValue={kind:"height",feet};ceilingDisplay=`${feet.toLocaleString("en-US")} FT`;
     }
   } else if(data.ceilingFt===null&&/^UNL(?:IMITED)?(?:\s*\(UNL\))?$/i.test(string(data.ceilingDisplay)||"")) {
-    if(sources.ceiling==="ATIS"&&confirmedAtisUnlimited(data,ceilingSource)) {
+    if(sources.ceiling==="ATIS"&&confirmedAtisUnlimited(data,atisBody)) {
       ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";
     } else if(sources.ceiling==="NONE"&&confirmedMetarUnlimited(data)) {
       ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";ceilingSource=sourceEvidence(data,"METAR");
@@ -126,13 +133,17 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
   }
   const sourceCeiling=ceilingSource?data[`${ceilingSource.source.toLowerCase()}CeilingFt`]:undefined;
   if(sourceCeiling!==undefined&&ceilingValue?.kind==="height"&&sourceCeiling!==ceilingValue.feet) ceilingValue=null;
+  // Unlimited alone verifies the ceiling, but supplies no cloud coverage.
+  const decodedAtis=atisBody&&ceilingValue?parseAviationSky(atisBody.replace(/\bSKY CLEAR\b/g,"CLR")):null;
+  const atisSky=decodedAtis&&(ceilingValue?.kind==="unlimited"?decodedAtis.ceilingUnlimited:decodedAtis.ceilingFt===ceilingValue?.feet)
+    ?decodedAtis:null;
   const visibilitySource=sourceEvidence(data,sources.visibility),visibilityValue=inRange(data.visibilitySm,0,100);
   let visDisplay=visibilityDisplay(visibilityValue,data.visibilityDisplay);
   const sourceVisibility=visibilitySource?data[`${visibilitySource.source.toLowerCase()}VisibilitySm`]:undefined;
   if(sourceVisibility!==undefined&&sourceVisibility!==visibilityValue) visDisplay=null;
   return {
     updatedAt:timestamp(data.allFeedsUpdatedZ),referenceAt:timestamp(data.trendReferenceTimestampZ),lookbackHours:number(data.trendLookbackHours),referenceSource:string(data.trendReferenceSource),sampleCount:number(data.trendSampleCount),
-    ceiling:{value:ceilingValue,display:ceilingDisplay,source:ceilingSource,direction:normalizeReportedTrend(data.ceilingTrend,data.ceilingTrendText)},
+    ceiling:{value:ceilingValue,display:ceilingDisplay,source:ceilingSource,direction:normalizeReportedTrend(data.ceilingTrend,data.ceilingTrendText)},atisSky,
     visibility:{value:visibilityValue,display:visDisplay,source:visibilitySource,direction:normalizeReportedTrend(data.visibilityTrend,data.visibilityTrendText)},
     temperature:{value:inRange(data.tempC,-100,60),display:null,source:sourceEvidence(data,sources.tempDp),direction:normalizeReportedTrend(data.tempTrend,data.tempTrendText)},
     dewPoint:{value:inRange(data.dewpointC,-100,60),display:null,source:sourceEvidence(data,sources.tempDp),direction:null},
