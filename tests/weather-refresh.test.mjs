@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import {
   classifyMetarFreshness,
+  classifyPublishedMetarFreshness,
   classifyTafFreshness,
   createRefreshCoordinator,
   installWeatherRefreshLifecycle,
@@ -22,6 +23,17 @@ import { WEATHER_REPOSITORY_URL } from "../app/weather-snapshot.js";
 import { currentRvr, readRvrObservations } from "../app/runwayVisualRange.ts";
 
 const iso="2026-07-20T06:00:00.000Z";
+
+test("the METAR footer reflects the selected source status as well as its real age",()=>{
+  const at=Date.parse("2026-12-18T03:04:00Z");
+  const old="2026-12-18T01:54:00Z", current="2026-12-18T02:54:00Z";
+  assert.deepEqual(classifyMetarFreshness(old,at),{state:"CURRENT",ageMinutes:70});
+  assert.deepEqual(classifyPublishedMetarFreshness(old,"WARN_SOURCE",at),{state:"STALE",ageMinutes:70});
+  assert.deepEqual(classifyPublishedMetarFreshness(old,"OK",at),{state:"STALE",ageMinutes:70});
+  assert.deepEqual(classifyPublishedMetarFreshness(current,"USED_LAST_GOOD",at),{state:"STALE",ageMinutes:10});
+  assert.deepEqual(classifyPublishedMetarFreshness(current,"OK",at),{state:"CURRENT",ageMinutes:10});
+  assert.deepEqual(classifyPublishedMetarFreshness(null,"UNKNOWN",at),{state:"UNAVAILABLE",ageMinutes:null});
+});
 
 const pagesWeatherUrl="https://btenner1013.github.io/kmem-ops-board/weather.json";
 const replayNow=Date.parse("2026-12-05T13:08:00Z");

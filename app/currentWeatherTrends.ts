@@ -7,23 +7,27 @@ export type CurrentTrendMetric = "ceiling" | "visibility" | "temperature";
 export type TrendComparison = { direction:TrendDirection; referenceAt:string; updatedAt:string; lookbackHours:3 };
 export type CeilingReading = { kind:"unlimited" } | { kind:"height"; feet:number };
 type ObservationSource = "METAR" | "ATIS";
-type SourceEvidence = { source:ObservationSource; observedAt:string|null; status:string|null; rejected:boolean; reportedAgeMinutes:number|null };
+type SourceEvidence = { source:ObservationSource; observedAt:string|null; status:string|null; rejected:boolean; reportedAgeMinutes:number|null; ageValid:boolean };
 type ReportedMetric<T> = { value:T|null; display:string|null; source:SourceEvidence|null; direction:TrendDirection|null };
+type RetainedVisibility = { value:number; display:string; source:ObservationSource; observedAt:string };
 export type CurrentOpsWeatherSnapshot = {
   updatedAt:string|null; referenceAt:string|null; lookbackHours:number|null; referenceSource:string|null; sampleCount:number|null;
   ceiling:ReportedMetric<CeilingReading>; visibility:ReportedMetric<number>; temperature:ReportedMetric<number>; dewPoint:ReportedMetric<number>;
   atisSky?:AviationSky|null;
+  visibilityLastKnown?:RetainedVisibility|null;
 };
 export type CurrentWeatherTrends = Record<CurrentTrendMetric,TrendComparison|null>;
 type CurrentReading<T> = { value:T; display:string; title:string };
 export type CurrentWeatherReadings = {
   usesOps:boolean; feedDelayed:boolean; ceiling:CurrentReading<CeilingReading>|null; visibility:CurrentReading<number>|null; temperature:CurrentReading<number>|null; dewPoint:CurrentReading<number>|null; trends:CurrentWeatherTrends;
+  visibilityLastKnown:CurrentReading<number>|null;
 };
 
 // Two normal ten-minute updater cadences. A delayed JSON suppresses trend arrows,
 // but does not erase a still-current observation. Source timestamps expire independently.
 export const OPS_CURRENT_JSON_MAX_AGE_MINUTES = 20;
 const SOURCE_MAX_AGE_MINUTES = { METAR:75, ATIS:90 };
+const CURRENT_VISIBILITY_MAX_AGE_MINUTES = { METAR:55, ATIS:60 };
 const ATIS_UNLIMITED_MAX_AGE_MINUTES = 60;
 const object = (value:unknown):Record<string,unknown> => value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const string = (value:unknown):string|null => typeof value==="string"&&value.trim()?value.trim():null;
@@ -53,11 +57,11 @@ function sourceEvidence(data:Record<string,unknown>,selected:unknown):SourceEvid
   if(selected!=="METAR"&&selected!=="ATIS") return null;
   const prefix=selected.toLowerCase(),lastGood=object(data.lastKnownGoodUsed);
   const reportedAge=data[`${prefix}AgeMinutes`];
+  const ageValid=reportedAge===undefined||number(reportedAge)!==null&&Number(reportedAge)>=0;
   return {
     source:selected,observedAt:timestamp(data[`${prefix}ObservedZ`]),status:string(data[`${prefix}FetchStatus`])?.toUpperCase()||null,
-    rejected:lastGood[prefix]===true||(selected==="ATIS"&&data.atisSourceIsCurrent===false)||
-      (reportedAge!==undefined&&(number(reportedAge)===null||Number(reportedAge)<0)),
-    reportedAgeMinutes:number(reportedAge),
+    rejected:lastGood[prefix]===true||(selected==="ATIS"&&data.atisSourceIsCurrent===false)||!ageValid,
+    reportedAgeMinutes:number(reportedAge),ageValid,
   };
 }
 
@@ -68,6 +72,13 @@ function visibilityDisplay(value:number|null,raw:unknown):string|null {
   if(!match||match[4]==="0"||match[2]&&!match[4]) return null;
   const displayed=match[4]?Number(match[2]||0)+Number(match[3])/Number(match[4]):Number(match[3]);
   return displayed===value?display!:null;
+}
+
+function normalizeRetainedVisibility(raw:unknown):RetainedVisibility|null {
+  const reading=object(raw), value=inRange(reading.value,0,100);
+  const display=visibilityDisplay(value,string(reading.display)), observedAt=timestamp(reading.observedZ);
+  const source=reading.source;
+  return value!==null&&display&&observedAt&&(source==="ATIS"||source==="METAR")?{value,display,source,observedAt}:null;
 }
 
 function confirmedMetarUnlimited(data:Record<string,unknown>):boolean {
@@ -145,6 +156,7 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
     updatedAt:timestamp(data.allFeedsUpdatedZ),referenceAt:timestamp(data.trendReferenceTimestampZ),lookbackHours:number(data.trendLookbackHours),referenceSource:string(data.trendReferenceSource),sampleCount:number(data.trendSampleCount),
     ceiling:{value:ceilingValue,display:ceilingDisplay,source:ceilingSource,direction:normalizeReportedTrend(data.ceilingTrend,data.ceilingTrendText)},atisSky,
     visibility:{value:visibilityValue,display:visDisplay,source:visibilitySource,direction:normalizeReportedTrend(data.visibilityTrend,data.visibilityTrendText)},
+    visibilityLastKnown:normalizeRetainedVisibility(data.visibilityLastKnown),
     temperature:{value:inRange(data.tempC,-100,60),display:null,source:sourceEvidence(data,sources.tempDp),direction:normalizeReportedTrend(data.tempTrend,data.tempTrendText)},
     dewPoint:{value:inRange(data.dewpointC,-100,60),display:null,source:sourceEvidence(data,sources.tempDp),direction:null},
   };
@@ -169,7 +181,7 @@ function validReference(snapshot:CurrentOpsWeatherSnapshot):boolean {
 
 /** Recheck generation and each selected observation on every render, including after sleep. */
 export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simulated=false):CurrentWeatherReadings {
-  const snapshot=weather.currentOpsWeather,result:CurrentWeatherReadings={usesOps:!simulated&&snapshot!==undefined,feedDelayed:false,ceiling:null,visibility:null,temperature:null,dewPoint:null,trends:emptyTrends()};
+  const snapshot=weather.currentOpsWeather,result:CurrentWeatherReadings={usesOps:!simulated&&snapshot!==undefined,feedDelayed:false,ceiling:null,visibility:null,visibilityLastKnown:null,temperature:null,dewPoint:null,trends:emptyTrends()};
   if(simulated||!snapshot||weather.requestStatus==="ERROR"||weather.feedStatus==="OFFLINE") return result;
   // Missing/malformed/future generations are not evidence. An older generation can
   // still contain a current METAR/ATIS; never renew that observation's own age.
@@ -182,7 +194,22 @@ export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simul
   };
   const atisUnlimited=snapshot.ceiling.source?.source==="ATIS"&&snapshot.ceiling.value?.kind==="unlimited";
   result.ceiling=read(snapshot.ceiling,"ceiling",snapshot.ceiling.display,atisUnlimited?ATIS_UNLIMITED_MAX_AGE_MINUTES:undefined);
-  result.visibility=read(snapshot.visibility,"visibility",snapshot.visibility.display);
+  const visibility=snapshot.visibility, visibilitySource=visibility.source;
+  if(visibilitySource?.status==="OK") {
+    result.visibility=read(visibility,"visibility",visibility.display,CURRENT_VISIBILITY_MAX_AGE_MINUTES[visibilitySource.source]);
+  }
+  if(!result.visibility&&visibility.value!==null&&visibility.display&&visibilitySource?.ageValid&&
+    /^(?:OK|WARN_SOURCE|STALE_SOURCE|USED_LAST_GOOD|WARN_LAST_GOOD|STALE_LAST_GOOD)$/.test(visibilitySource.status??"")&&
+    isCurrent(visibilitySource.observedAt,nowMs,Infinity)&&Date.parse(visibilitySource.observedAt!)<=Date.parse(updatedAt)+5*60000) {
+    result.visibilityLastKnown={value:visibility.value,display:visibility.display,
+      title:`Last known visibility; ${visibilitySource.source} ${visibilitySource.observedAt} (${visibilitySource.status})`};
+  }
+  const retained=snapshot.visibilityLastKnown;
+  if(!result.visibility&&!result.visibilityLastKnown&&retained&&isCurrent(retained.observedAt,nowMs,Infinity)&&
+    Date.parse(retained.observedAt)<=Date.parse(updatedAt)+5*60000) {
+    result.visibilityLastKnown={value:retained.value,display:retained.display,
+      title:`Last known visibility; ${retained.source} ${retained.observedAt}`};
+  }
   const temp=snapshot.temperature.value;
   result.temperature=read(snapshot.temperature,"actual temperature",temp===null?null:String(Math.round(temp*9/5+32)));
   const dewPoint=snapshot.dewPoint;

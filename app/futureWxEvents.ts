@@ -1,5 +1,5 @@
 import type { Theme } from "./weatherTypes";
-import { extractAviationPhenomena, isTafPeriodActive, resolvePhenomenaLabels, withInheritedSky, type OperationalWeather, type TafTimeline } from "./aviationWeatherPriority.ts";
+import { extractAviationPhenomena, isTafPeriodActive, resolvePhenomenaLabels, withInheritedSky, type OperationalWeather, type TafTimeline, type TafTimelinePeriod } from "./aviationWeatherPriority.ts";
 import { getFlightCategory } from "./currentSky.ts";
 import { parseForecastWindToken, resolveForecastWind, type ParsedForecastWind } from "./forecastWind.ts";
 
@@ -104,6 +104,33 @@ function boardForecastSelection(records:readonly unknown[],now:number) {
        typeof r.code!=="string"||typeof r.tafStartIso!=="string"||typeof r.tafEndIso!=="string")continue;
     const start=Date.parse(r.tafStartIso),end=Date.parse(r.tafEndIso),codes=extractAviationPhenomena(r.code);
     if(forecastWxAlertWithinHorizon(r,now)&&codes.length)return {start,end,codes,group:typeof r.tafGroupType==="string"?r.tafGroupType.toUpperCase():""};
+  }
+  return null;
+}
+
+function vfrForecastAfterTempo(timeline:TafTimeline,active:TafTimelinePeriod,now:number,horizon:number,timeZone:string):FutureWxEvent|null {
+  const conditionalCategory=(period:TafTimelinePeriod,base:TafTimelinePeriod)=>{
+    const weather=withInheritedSky(period.weather,base.weather);
+    const visibilitySm=period.weather.visibilitySm;
+    return quality({...weather,visibilitySm:visibilitySm??base.weather.visibilitySm},visibilitySm===null?base.raw:period.raw);
+  };
+  const tempoEnds=timeline.overlays.filter(period=>period.weather.temporary&&period.weather.probability===null&&
+    isTafPeriodActive(period,now)&&rank[conditionalCategory(period,active)]>=1)
+    .map(period=>Date.parse(period.toIso)).sort((a,b)=>a-b);
+  for(const start of new Set(tempoEnds)){
+    if(start>=horizon)break;
+    const base=timeline.prevailing.find(period=>isTafPeriodActive(period,start));
+    if(!base||quality(base.weather,base.raw)!=="VFR"||base.weather.codes.some(severe)||llws(base.raw))continue;
+    const end=Date.parse(base.toIso);
+    // Conditional visibility and sky inherit from the prevailing group at the boundary.
+    const restrictions=timeline.overlays.filter(period=>Date.parse(period.toIso)>start&&Date.parse(period.fromIso)<end&&
+      (rank[conditionalCategory(period,base)]>=1||period.weather.codes.some(severe)||llws(period.raw)));
+    if(restrictions.some(period=>isTafPeriodActive(period,start)))continue;
+    const until=Math.min(end,...restrictions.map(period=>Date.parse(period.fromIso)));
+    const metrics=futureWxMetrics(base.raw,base.weather.visibilitySm,base.weather.ceilingFt,base.weather.ceilingUnlimited);
+    return {id:"tempo-vfr-forecast",start,until,stamp:futureWxTime(start,now,undefined,timeZone),label:"VFR FORECAST",
+      detail:metrics.map(metric=>metric.text).join(" · "),tone:"green",codes:[],metrics,windIcon:false,
+      theme:base.weather.skyCondition==="cloud-layer"?"partly-cloudy":base.weather.skyCondition==="clear"?"clear":"overcast"};
   }
   return null;
 }
@@ -347,6 +374,12 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     if(recap>=0)chosen[recap]=row;
   }
   chosen.push(...windContinuations.sort(byStart).slice(0,3-chosen.length));
+  // The end of an active TEMPO can preview prevailing VFR, without an observed
+  // recovery or a new prevailing TAF transition. Use only spare tile capacity.
+  const tempoForecast=chosen.length<3&&currentBelowVfr&&activePeriod&&activeForecastCategory==="VFR"
+    ?vfrForecastAfterTempo(timeline,activePeriod,now,horizon,timeZone):null;
+  const showTempoForecast=tempoForecast!==null&&!chosen.some(row=>row.recoveryCategory==="VFR"&&row.start===tempoForecast.start);
+  if(showTempoForecast)chosen.push(tempoForecast);
   chosen.sort(byStart);
   const missed=currentBelowVfr&&activeForecastCategory!=="UNAVAILABLE"&&rank[activeForecastCategory]<observedRank
     ?activeForecastCategory+" NOT OBSERVED":null;
@@ -359,7 +392,8 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       (!prior||(Date.parse(prior.toIso)===start&&rank[quality(prior.weather,prior.raw)]>=1));
   }):undefined;
   const laterVfrStatus=laterVfr?"VFR FORECAST "+futureWxTime(Date.parse(laterVfr.fromIso),now,undefined,timeZone):null;
-  const recoveryStatus=currentBelowVfr?[missed,nextVfr?null:laterVfrStatus??(missed?"NO NEW VFR ETA":"NO VFR ETA")].filter(Boolean).join(" · "):"";
+  const noVfrEta=showTempoForecast?null:missed?"NO NEW VFR ETA":"NO VFR ETA";
+  const recoveryStatus=currentBelowVfr?[missed,nextVfr?null:laterVfrStatus??noVfrEta].filter(Boolean).join(" · "):"";
   const recovery=recoveryStatus?{recoveryStatus}:{};
   const missedVfrPeriod=currentBelowVfr&&activeForecastCategory==="VFR"?activePeriod:undefined;
   if(chosen.length||recoveryStatus&&!missedVfrPeriod)return {rows:chosen,empty:null,...recovery};

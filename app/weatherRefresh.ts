@@ -76,6 +76,16 @@ export function classifyMetarFreshness(observedIso:string|null, nowMs:number):Me
   return {state:elapsed<=METAR_CURRENT_MS?"CURRENT":"STALE",ageMinutes:Math.max(0,Math.floor(elapsed/60000))};
 }
 
+// The Board warns at 55 minutes and can retain an otherwise parseable report.
+// The footer describes the published source, independently of TAF/feed health.
+export function classifyPublishedMetarFreshness(observedIso:string|null,fetchStatus:string,nowMs:number):MetarFreshness {
+  const reading=classifyMetarFreshness(observedIso,nowMs);
+  if(reading.state==="CURRENT"&&(fetchStatus!=="OK"||(reading.ageMinutes??0)>=55)) {
+    return {...reading,state:"STALE"};
+  }
+  return reading;
+}
+
 export function classifyTafFreshness(times:TafTimes, nowMs:number):TafFreshness {
   const start=times.validStartIso?Date.parse(times.validStartIso):NaN, end=times.validEndIso?Date.parse(times.validEndIso):NaN;
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||!Number.isFinite(nowMs)) return "UNAVAILABLE";

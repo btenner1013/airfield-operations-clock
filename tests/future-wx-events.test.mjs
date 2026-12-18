@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildFutureWxEvents, futureWxLabel, futureWxTime, futureWxMetrics } from '../app/futureWxEvents.ts';
 import { parseStructuredTaf } from '../app/aviationWeatherPriority.ts';
-import { resolveForecastWind } from '../app/forecastWind.ts';
+import { parseForecastWindToken, resolveForecastWind } from '../app/forecastWind.ts';
 import { futureWxTimeline } from '../app/tafHandoff.ts';
 
 const now=(s='2026-12-03T03:00Z')=>Date.parse(s);
@@ -365,6 +365,56 @@ test('quiet tile cannot hide tempo, probability, or shear; a missed VFR forecast
  assert.match(lower.recoveryStatus,/VFR NOT OBSERVED/);
  assert.deepEqual(lower.rows.map(r=>[r.label,r.quietSummary]),[['VFR FORECAST',true]]);
  assert.equal(talk(base+' PROB30 0403/0406 3SM TSRA',undefined,obs).rows[0].label,'VFR CONTINUES');
+});
+
+const dec17GustTaf='TAF KMEM 171728Z 1718/1824 30011G20KT P6SM SCT025 SCT040 TEMPO 1718/1719 BKN027 FM172100 31009KT P6SM FEW060 FM180000 33005KT P6SM SKC FM180400 04004KT P6SM SKC';
+const dec17Mvfr={available:true,category:'MVFR',codes:[],wind:parseForecastWindToken('32011G19KT')};
+const dec17GustEvents=(time='2026-12-17T18:39Z',raw=dec17GustTaf,observed=dec17Mvfr)=>{
+ const n=now(time);
+ return buildFutureWxEvents(parseStructuredTaf(raw,new Date(n)),n,observed,[],'America/Chicago');
+};
+
+test('Dec 17 18:39Z: show VFR forecast at the active TEMPO end alongside the remaining gusts',()=>{
+ const result=dec17GustEvents();
+ assert.equal(result.recoveryStatus,'VFR NOT OBSERVED');
+ assert.deepEqual(result.rows.map(r=>[r.stamp,r.label,r.windLabel,r.recoveryCategory]),[
+  ['12:00L–15:00L','GUSTY WINDS','300 @ 11 G20 kts',undefined],
+  ['13:00L','VFR FORECAST',undefined,undefined],
+ ]);
+ const outlook=result.rows[1];
+ assert.equal(outlook.start,now('2026-12-17T19:00Z'));
+ assert.equal(outlook.until,result.rows[0].until);
+ assert.equal(outlook.detail,'CIG UNL · VIS >6 SM');
+ assert.equal(outlook.theme,'partly-cloudy');
+ assert.equal(outlook.quietSummary,undefined);
+ assert.equal(dec17GustEvents('2026-12-17T18:59Z').rows[1].start,outlook.start);
+ const atEnd=dec17GustEvents('2026-12-17T19:00Z');
+ assert.deepEqual(atEnd.rows.map(r=>r.label),['GUSTY WINDS']);
+ assert.equal(atEnd.recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
+ const observedVfr=dec17GustEvents(undefined,undefined,{...dec17Mvfr,category:'VFR'});
+ assert.deepEqual(observedVfr.rows.map(r=>r.label),['GUSTY WINDS','MVFR CEILING']);
+ assert.equal(observedVfr.recoveryStatus,undefined);
+});
+
+test('a TEMPO end only previews VFR with a prevailing VFR forecast and no overlapping restriction',()=>{
+ const extra=(group)=>dec17GustEvents(undefined,dec17GustTaf.replace('FM172100',group+' FM172100'));
+ const withLaterTempo=extra('TEMPO 1718/1720 BKN010');
+ assert.equal(withLaterTempo.rows.find(r=>r.label==='VFR FORECAST')?.start,now('2026-12-17T20:00Z'));
+ for(const group of ['PROB30 1719/1720 BKN008','PROB30 1719/1720 P6SM TSRA SCT040CB','TEMPO 1719/1720 4SM','FM171900 33005KT P6SM BKN015']){
+  assert.ok(extra(group).rows.every(r=>r.label!=='VFR FORECAST'),group);
+ }
+ const chanceOnly=dec17GustEvents(undefined,dec17GustTaf.replace('TEMPO','PROB30 TEMPO'));
+ assert.ok(chanceOnly.rows.every(r=>r.label!=='VFR FORECAST'));
+ const brokenVfr=dec17GustEvents(undefined,dec17GustTaf.replace('SCT025 SCT040','BKN040'));
+ assert.equal(brokenVfr.rows.find(r=>r.label==='VFR FORECAST')?.theme,'overcast');
+});
+
+test('a forecast at a TEMPO boundary does not displace ranked forecast events',()=>{
+ const taf=dec17GustTaf.replace('33005KT P6SM SKC','33005KT 3SM -RA OVC008')
+  .replace('04004KT P6SM SKC','04004KT 1SM +SN VV002');
+ const result=dec17GustEvents(undefined,taf);
+ assert.deepEqual(result.rows.map(r=>r.label),['GUSTY WINDS','LIGHT RAIN','HEAVY SNOW']);
+ assert.equal(result.recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
 });
 
 test('Dec 17 21:04Z: observed MVFR gets the already-valid VFR forecast through TAF expiry',()=>{

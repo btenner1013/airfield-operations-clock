@@ -15,7 +15,7 @@ import PreviewLab from "./PreviewLab";
 import { NO_LIGHTNING, compactLightningDisplay, lightningForAnimation, lightningPlacement, parseCurrentLightning, type LightningLevel, type LightningReport, type LightningTone } from "./lightning";
 import { useLightningScheduler } from "./useLightning";
 import { applyStructuredTaf, extractAviationPhenomena, parseAviationSky, parseStructuredTaf, resolveOperationalWeather } from "./aviationWeatherPriority";
-import { OUT_OF_ORDER_TAF, isCurrentObservedWind, withOptionalWeatherDeadline, classifyMetarFreshness, classifyTafFreshness, createRefreshCoordinator, installWeatherRefreshLifecycle, mergeWeather, opsWeatherRegressed, parseMetarObservedAt, parseTafTimes, restoreRunwayOperationsCache, restoreWeatherCache, serializeWeatherCache } from "./weatherRefresh";
+import { OUT_OF_ORDER_TAF, isCurrentObservedWind, withOptionalWeatherDeadline, classifyMetarFreshness, classifyPublishedMetarFreshness, classifyTafFreshness, createRefreshCoordinator, installWeatherRefreshLifecycle, mergeWeather, opsWeatherRegressed, parseMetarObservedAt, parseTafTimes, restoreRunwayOperationsCache, restoreWeatherCache, serializeWeatherCache } from "./weatherRefresh";
 import { OPS_WEATHER_CACHE_KEY, readOpsWeatherFeeds, restoreOpsWeatherSnapshot, selectOpsWeatherSnapshot, type OpsBoardWeather } from "./opsWeatherFeed";
 import { calculateBirdObservationAge, formatBwcCalendarStamp, parseAhasTimestampIso } from "./birdWatch";
 import { compactRvrRange, currentRvr, readRvrObservations } from "./runwayVisualRange";
@@ -670,8 +670,9 @@ export default function Home() {
   const tafState=classifyTafFreshness({issueIso:weather.tafIssueIso,validStartIso:weather.tafValidStartIso,validEndIso:weather.tafValidEndIso},now.getTime());
   const ageStr=metarAgeMin!=null?(metarAgeMin<60?`${metarAgeMin}M`:`${Math.floor(metarAgeMin/60)}H${metarAgeMin%60}M`):"—";
   const feed=weather.feedStatus;
-  const wxClass=metarState==="STALE"||metarState==="UNAVAILABLE"?"warn":feed==="OK"?"ok":feed==="OFFLINE"?"off":"chk";
-  const metarDiagnostic=metarState==="UNAVAILABLE"?"METAR UNAVAILABLE":`METAR ${aviationStamp(weather.metarObsIso)} · AGE ${ageStr} · ${metarState}`;
+  const publishedMetarState=classifyPublishedMetarFreshness(weather.metarObsIso,weather.metarFetchStatus,now.getTime()).state;
+  const wxClass=publishedMetarState!=="CURRENT"?"warn":feed==="OK"?"ok":feed==="OFFLINE"?"off":"chk";
+  const metarDiagnostic=publishedMetarState==="UNAVAILABLE"?"METAR UNAVAILABLE":`METAR ${aviationStamp(weather.metarObsIso)} · AGE ${ageStr} · ${publishedMetarState}`;
   const tafNow=now.getTime();
   // Memoize by minute; TAF validity changes only on whole UTC minutes.
   const tafMinute=Math.floor(tafNow/60000)*60000;
@@ -703,6 +704,7 @@ export default function Home() {
   const flightDisplayColor=flightCategoryDisplayColor(flightCat);
   const fallbackReadingIsCurrent=currentPresentation.simulated||observedLightingWeather&&currentPresentation.condition!=="neutral";
   const reportedCeiling=currentReadings.ceiling?.value;
+  const reportedVisibility=currentReadings.visibility??currentReadings.visibilityLastKnown;
   const ceilingRestriction=restrictiveReading("ceiling",currentReadings.usesOps
     ?reportedCeiling?.kind==="height"?reportedCeiling.feet:null
     :fallbackReadingIsCurrent&&["BKN","OVC","VV"].includes(effCoverage)?effBase:null);
@@ -781,8 +783,8 @@ export default function Home() {
         <article className="weather-card panel">
           <div className="panel-title">
             <span>{currentPresentation.simulated ? "PREVIEW WEATHER" : currentReadings.usesOps ? "CURRENT WEATHER" : metarState === "STALE" ? "LAST OBSERVATION" : "CURRENT WEATHER"}</span>
-            <b className={`metar-title-badge health-${feed !== "OK" ? (feed === "OFFLINE" ? "unavailable" : "stale") : currentReadings.feedDelayed ? "stale" : metarState.toLowerCase()}`}>
-              {currentPresentation.simulated ? "SIMULATED" : feed !== "OK" ? `METAR FEED ${feed}` : currentReadings.feedDelayed ? "FEED DELAYED" : `METAR ${metarState}`}
+            <b className={`metar-title-badge health-${feed !== "OK" ? (feed === "OFFLINE" ? "unavailable" : "stale") : currentReadings.feedDelayed ? "stale" : publishedMetarState.toLowerCase()}`}>
+              {currentPresentation.simulated ? "SIMULATED" : feed !== "OK" ? `METAR FEED ${feed}` : currentReadings.feedDelayed ? "FEED DELAYED" : `METAR ${publishedMetarState}`}
             </b>
           </div>
           <div className="current-weather-instrument">
@@ -822,9 +824,9 @@ export default function Home() {
             {windShear&&<div className="wind-shear-strip" role="status" aria-atomic="true" data-stale={windShear.stale} data-microburst={windShear.microburst} title={`${windShear.stale?"Last reported ":""}${windShear.microburst?"Microburst":"Wind shear"} ${windShear.alertOnly?"alert":"advisory"} · ATIS ${windShear.letter}${windShear.stale?" stale":""}`}>
               <strong>{!windShear.microburst&&<WindSymbol className="wind-label-symbol" />}{windShear.microburst?"MICROBURST":"WIND SHEAR"} {windShear.alertOnly?"ALERT":"ADV"}</strong><small>{windShear.stale?`ATIS ${windShear.letter} STALE`:`ATIS ${windShear.letter}`}</small>
             </div>}
-            <div className="wind-flight-meta-centered">
+            <div className="wind-flight-meta-centered" data-vis-last-known={!!currentReadings.visibilityLastKnown||undefined}>
               <span className="flight-cat-pill" style={{ borderColor: flightDisplayColor, color: flightDisplayColor, background: `${flightDisplayColor}22` }}>{!currentReadings.usesOps && !currentPresentation.simulated && metarState === "STALE" ? "STALE" : flightCat.cat}</span>
-              <span className="wind-vis-tag">VIS <strong title={currentReadings.visibility?.title}>{readout(currentReadings.usesOps ? currentReadings.visibility?.display??"— SM" : `${effVisibility ?? "—"} SM`,visibilityRestriction)}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} /></strong></span>
+              <span className="wind-vis-tag">{currentReadings.visibilityLastKnown?"VIS LAST KNOWN":"VIS"} <strong title={reportedVisibility?.title}>{readout(currentReadings.usesOps ? reportedVisibility?.display??"— SM" : `${effVisibility ?? "—"} SM`,visibilityRestriction)}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} /></strong></span>
             </div>
           </div>
         </article>
