@@ -360,40 +360,46 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   }):undefined;
   const laterVfrStatus=laterVfr?"VFR FORECAST "+futureWxTime(Date.parse(laterVfr.fromIso),now,undefined,timeZone):null;
   const recoveryStatus=currentBelowVfr?[missed,nextVfr?null:laterVfrStatus??(missed?"NO NEW VFR ETA":"NO VFR ETA")].filter(Boolean).join(" · "):"";
-  if(chosen.length||recoveryStatus)return {rows:chosen,empty:null,...(recoveryStatus?{recoveryStatus}:{})};
+  const recovery=recoveryStatus?{recoveryStatus}:{};
+  const missedVfrPeriod=currentBelowVfr&&activeForecastCategory==="VFR"?activePeriod:undefined;
+  if(chosen.length||recoveryStatus&&!missedVfrPeriod)return {rows:chosen,empty:null,...recovery};
   // No quiet tile can cover a gap, hide a conditional hazard, or imply
   // that a restrictive observation has already improved.
   const quietStart=Math.max(validStart,now);
-  const isQuietThrough=(endTime:number)=>{
-    if(endTime<=quietStart)return false;
-    let covered=quietStart;
-    const remaining=prevailing.filter(p=>Date.parse(p.toIso)>quietStart&&Date.parse(p.fromIso)<endTime);
+  const isQuietThrough=(endTime:number,startTime=quietStart)=>{
+    if(endTime<=startTime)return false;
+    let covered=startTime;
+    const remaining=prevailing.filter(p=>Date.parse(p.toIso)>startTime&&Date.parse(p.fromIso)<endTime);
     return remaining.length>0&&remaining.every(p=>{
       const from=Date.parse(p.fromIso), to=Date.parse(p.toIso);
       if(!Number.isFinite(from)||!Number.isFinite(to)||from>covered||
         quality(p.weather,p.raw)!=="VFR"||p.weather.codes.length||llws(p.raw)||
-        windHeadline(windAt(Math.max(from,now))??parseForecastWindToken(p.raw)))return false;
+        windHeadline(windAt(Math.max(from,startTime))??parseForecastWindToken(p.raw)))return false;
       covered=Math.max(covered,to);
       return true;
     })&&covered>=endTime&&!boardTop&&
       !windHeadline(observed.available?observed.wind??null:null)&&!(observed.available&&observed.codes.some(c=>!lesser(c)))&&
-      timeline.overlays.filter(p=>Date.parse(p.toIso)>now&&Date.parse(p.fromIso)<endTime).every(p=>
+      timeline.overlays.filter(p=>Date.parse(p.toIso)>startTime&&Date.parse(p.fromIso)<endTime).every(p=>
         !p.weather.codes.length&&!llws(p.raw)&&!windHeadline(parseForecastWindToken(p.raw))&&
         (p.weather.visibilitySm===null||(visForCategory(p.raw,p.weather.visibilitySm)??0)>5)&&
         (!p.weather.ceilingCoverage||(p.weather.ceilingFt??0)>3000));
   };
-  // A quiet summary can reach TAF expiry if the entire remainder is quiet.
-  const quietEnd=isQuietThrough(validEnd)?validEnd:horizon<validEnd&&isQuietThrough(horizon)?horizon:null;
+  // A missed VFR forecast can fill an empty panel only if VFR is already in
+  // effect in the TAF and the whole remainder is quiet through expiry.
+  const quietEnd=isQuietThrough(validEnd)?validEnd:!missedVfrPeriod&&horizon<validEnd&&isQuietThrough(horizon)?horizon:null;
   if(quietEnd!==null) {
-    const end=forecastTimeParts(quietEnd,timeZone), start=forecastTimeParts(quietStart,timeZone);
+    const groupStart=missedVfrPeriod?Math.max(validStart,Date.parse(missedVfrPeriod.fromIso)):quietStart;
+    const summaryStart=isQuietThrough(quietStart,groupStart)?groupStart:quietStart;
+    const end=forecastTimeParts(quietEnd,timeZone), start=forecastTimeParts(summaryStart,timeZone);
     const zoneChanged=start.timeZoneName!==end.timeZoneName;
     const time=(p:typeof end)=>p.hour+":"+p.minute+(timeZone==="UTC"?"z":zoneChanged?" "+p.timeZoneName:"L");
     const crossesDate=start.year!==end.year||start.month!==end.month||start.day!==end.day;
     const dated=(p:typeof end)=>p.day+" "+p.month.toUpperCase()+" "+time(p);
-    return {rows:[{id:"quiet",quietSummary:true,start:quietStart,until:quietEnd,stamp:crossesDate?dated(start):time(start)+"–"+time(end),
+    return {rows:[{id:"quiet",quietSummary:true,start:summaryStart,until:quietEnd,stamp:crossesDate?dated(start):time(start)+"–"+time(end),
       stampNote:crossesDate?"TO "+dated(end):undefined,
       label:currentVfr&&now>=validStart?"VFR CONTINUES":"VFR FORECAST",
-      detail:"No significant weather",tone:"green",codes:[],theme:"clear",windIcon:false}],empty:null};
+      detail:"No significant weather",tone:"green",codes:[],theme:"clear",windIcon:false}],empty:null,...recovery};
   }
+  if(recoveryStatus)return {rows:[],empty:null,...recovery};
   return {rows:[],empty:now<validStart?"FORECAST NOT YET VALID":"NO SIGNIFICANT CHANGE IN WINDOW"};
 }

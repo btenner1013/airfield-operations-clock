@@ -273,7 +273,9 @@ test('already-valid improvements have no new ETA, and conditional recovery is no
  assert.equal(talk('16006KT P6SM BKN006',n,observed).recoveryStatus,'IFR NOT OBSERVED · NO NEW VFR ETA');
  assert.equal(talk('16006KT 1/4SM OVC003 TEMPO 0305/0307 P6SM SKC',n,observed).rows.length,0);
  assert.match(talk('16006KT 2SM OVC008 FM030900 15008KT P6SM -RA BKN060',n,observed).rows.at(-1).detail,/VFR EXPECTED/);
- assert.equal(talk('16006KT P6SM SKC',n,observed).rows.length,0);
+ const missedVfr=talk('16006KT P6SM SKC',n,observed);
+ assert.equal(missedVfr.recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
+ assert.deepEqual(missedVfr.rows.map(r=>[r.label,r.recoveryCategory]),[['VFR FORECAST',undefined]]);
 });
 
 test('Dec 5 22:31Z screenshot: correct neutral mismatch and three chronologically ordered storm tiles',()=>{
@@ -349,7 +351,7 @@ test('0255Z KMEM TAF uses validity end, not FM090000 or a rolling 24 hours',()=>
  assert.equal(get(n+60000).until,r.until);
 });
 
-test('quiet tile cannot hide tempo, probability, shear, or observed-versus-forecast disagreement',()=>{
+test('quiet tile cannot hide tempo, probability, or shear; a missed VFR forecast stays labeled forecast',()=>{
  const obs={available:true,category:'VFR',codes:[]};
  for(const [tail,headline] of [
    [' TEMPO 0306/0308 BKN008','IFR CEILING'],
@@ -361,8 +363,29 @@ test('quiet tile cannot hide tempo, probability, shear, or observed-versus-forec
  }
  const lower=talk(base,undefined,{...obs,category:'IFR'});
  assert.match(lower.recoveryStatus,/VFR NOT OBSERVED/);
- assert.ok(lower.rows.every(r=>!r.quietSummary));
+ assert.deepEqual(lower.rows.map(r=>[r.label,r.quietSummary]),[['VFR FORECAST',true]]);
  assert.equal(talk(base+' PROB30 0403/0406 3SM TSRA',undefined,obs).rows[0].label,'VFR CONTINUES');
+});
+
+test('Dec 17 21:04Z: observed MVFR gets the already-valid VFR forecast through TAF expiry',()=>{
+ const raw='TAF KMEM 172050Z 1721/1824 31009KT P6SM FEW030 BKN060 FM180000 33005KT P6SM SKC FM180400 04004KT P6SM SKC';
+ const n=now('2026-12-17T21:04Z');
+ const observed={available:true,category:'MVFR',codes:[]};
+ const timeline=parseStructuredTaf(raw,new Date(n));
+ const render=(at=n,obs=observed,taf=timeline)=>buildFutureWxEvents(taf,at,obs,[],'America/Chicago');
+ const result=render();
+ assert.equal(result.recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
+ assert.deepEqual(result.rows.map(r=>[r.label,r.stamp,r.stampNote,r.until,r.recoveryCategory]),[
+  ['VFR FORECAST','17 DEC 15:00L','TO 18 DEC 18:00L',now('2026-12-19T00:00Z'),undefined],
+ ]);
+ assert.equal(render(n+60000).rows[0].start,now('2026-12-17T21:00Z'));
+ assert.equal(render(n,{...observed,category:'VFR'}).rows[0].label,'VFR CONTINUES');
+ assert.deepEqual(render(now('2026-12-19T00:00Z')),{rows:[],empty:'FORECAST UNAVAILABLE'});
+ const lateHazard=parseStructuredTaf(raw+' PROB30 1822/1824 3SM TSRA BKN008CB',new Date(n));
+ assert.deepEqual(render(n,observed,lateHazard).rows,[]);
+ const earlyHazard=parseStructuredTaf(raw.replace('FM180000','PROB30 1721/1722 3SM TSRA BKN008CB FM180000'),new Date(n));
+ const afterHazard=now('2026-12-17T22:04Z');
+ assert.equal(render(afterHazard,observed,earlyHazard).rows[0].start,afterHazard);
 });
 
 test('an empty change list is not a quiet forecast when current rain or gusts persist',()=>{
