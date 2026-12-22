@@ -142,7 +142,7 @@ export function parseStandardWind(
   observedAt: string | null = null,
 ): CurrentWindRecord | null {
   const upper = (text || "").toUpperCase();
-  const match = upper.match(/\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b/);
+  const match = upper.match(/\b(\d{3}|VRB)\/?(\d{2,3})(?:G(\d{2,3}))?KT\b/);
   if (!match) return null;
   return recordFromParts(match[1], match[2], match[3] ?? null, parseVariableSector(upper), source, observedAt);
 }
@@ -164,15 +164,22 @@ export function parseSpokenAtisWind(text: string, observedAt: string | null = nu
   return recordFromParts(match[1], match[2], match[3] ?? null, parseVariableSector(scan), "ATIS", observedAt);
 }
 
+function observedWindText(text: string): string {
+  // A trend, shear layer or runway advisory may contain a perfectly formed
+  // wind token even when the actual surface observation has no wind.
+  return (text || "").split(/\b(?:RMKS?|REMARKS?|TEMPO|BECMG|NOSIG|WS(?:\d{3})?|LLWS|WSA|WIND[- ]?SHEAR|MICRO[- ]?BURSTS?|RUNWAYS?|RWYS?|RYS?|NOTAMS?|NOTICE|ADVS|ADVISE)\b/i, 1)[0];
+}
+
 export function parseAtisWind(text: string, observedAt: string | null = null): CurrentWindRecord | null {
-  return parseStandardWind(text, "ATIS", observedAt) || parseSpokenAtisWind(text, observedAt);
+  const observed = observedWindText(text).split(/\b(?:METAR|SPECI|ILS|VISUAL APPROACH|ALTIMETER|A\d{4})\b/i, 1)[0];
+  return parseStandardWind(observed, "ATIS", observedAt) || parseSpokenAtisWind(observed, observedAt);
 }
 
 export function parseMetarWind(text: string, observedAt: string | null = null): CurrentWindRecord | null {
-  return parseStandardWind(text, "METAR", observedAt);
+  return parseStandardWind(observedWindText(text), "METAR", observedAt);
 }
 
-export function isLastKnownAtisWind(fetchStatus: string | null | undefined, sourceIsCurrent?: boolean): boolean {
+export function isLastKnownWind(fetchStatus: string | null | undefined, sourceIsCurrent?: boolean): boolean {
   return sourceIsCurrent === false || /LAST_(?:GOOD|KNOWN)/i.test(fetchStatus ?? "");
 }
 
@@ -194,15 +201,24 @@ export function resolveCurrentWind(input: ResolveCurrentWindInput): CurrentWindR
   const atisMax = input.atisCurrentMinutes ?? ATIS_WIND_CURRENT_MINUTES;
   const metarMax = input.metarCurrentMinutes ?? METAR_WIND_CURRENT_MINUTES;
 
-  if (!isLastKnownAtisWind(input.atis?.fetchStatus, input.atis?.sourceIsCurrent) && currentCandidate(input.atis, nowMs, atisMax)) {
-    const atis = parseAtisWind(input.atis?.text || "", input.atis?.observedAt || null);
-    if (atis) return atis;
+  const atis = !isLastKnownWind(input.atis?.fetchStatus, input.atis?.sourceIsCurrent)
+    && currentCandidate(input.atis, nowMs, atisMax)
+    ? parseAtisWind(input.atis?.text || "", input.atis?.observedAt) : null;
+  const metar = currentCandidate(input.metar, nowMs, metarMax)
+    ? parseMetarWind(input.metar?.text || "", input.metar?.observedAt) : null;
+  if (!atis) return metar;
+  if (!metar) return atis;
+
+  // Both times were validated above and normalized to full UTC ISO strings.
+  if (atis.observedAt !== metar.observedAt) {
+    if (isLastKnownWind(input.metar?.fetchStatus, input.metar?.sourceIsCurrent)) return atis;
+    return atis.observedAt! > metar.observedAt! ? atis : metar;
   }
-  if (currentCandidate(input.metar, nowMs, metarMax)) {
-    const metar = parseMetarWind(input.metar?.text || "", input.metar?.observedAt || null);
-    if (metar) return metar;
-  }
-  return null;
+
+  // Match the Board's simultaneous-observation rules only on an exact tie.
+  const peakDifference = (atis.gustKt ?? atis.speedKt) - (metar.gustKt ?? metar.speedKt);
+  if (Math.abs(peakDifference) > 5) return peakDifference > 0 ? atis : metar;
+  return metar.speedKt - atis.speedKt > 3 ? metar : atis;
 }
 
 export function resolveCurrentWindDisplay(wind: CurrentWindRecord | null): CurrentWindDisplay {

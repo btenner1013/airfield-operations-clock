@@ -25,7 +25,7 @@ import type { CloudCoverage, Forecast, SolarDay, Theme, Weather, WeatherFetchRes
 import { sceneFor, sceneForEffects, type SolarPhase } from "./wallpaper";
 import { flybyPolicy } from "./flyby";
 import { applyNwsPrecipitation, describePrecipitationSource, parseNwsHourlyPrecipitation } from "./nwsPrecipitation";
-import { isLastKnownAtisWind, parseStandardWind, resolveCurrentWind, type CurrentWindRecord } from "./currentWind";
+import { isLastKnownWind, parseStandardWind, resolveCurrentWind, type CurrentWindRecord } from "./currentWind";
 import WindInstrument from "./WindInstrument";
 import SceneryWindsock from "./SceneryWindsock";
 import RunwayPlacement from "./RunwayPlacement";
@@ -236,7 +236,8 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
     now:reference,
     atis:{text:ops.atisText||null,observedAt:ops.atisObservedZ||null,fetchStatus:ops.atisFetchStatus||null,
       ageMinutes:ops.atisAgeMinutes??null,sourceIsCurrent:atisSourceIsCurrent},
-    metar:{text:rawMetar||null,observedAt:metarObsIso,fetchStatus:ops.metarFetchStatus||null,ageMinutes:ops.metarAgeMinutes??null}
+    metar:{text:rawMetar||null,observedAt:metarObsIso,fetchStatus:ops.metarFetchStatus||null,
+      ageMinutes:ops.metarAgeMinutes??null,sourceIsCurrent:ops.lastKnownGoodUsed?.metar!==true}
   });
   const windValid=currentWind!==null;
   const healthy=metarValid&&tafValid&&metarFetchStatus==="OK"&&tafFetchStatus==="OK";
@@ -436,7 +437,7 @@ export default function Home() {
       const lastReportedTemperature=restoreReportedTemperature(rawCache,displayNow.getTime());
       if(cached) {
         const atis=cached.wxAlertSourceContext;
-        const currentWind=cached.currentWind.source==="ATIS"&&isLastKnownAtisWind(atis?.atisStatus,atis?.atisSourceIsCurrent)
+        const currentWind=cached.currentWind.source==="ATIS"&&isLastKnownWind(atis?.atisStatus,atis?.atisSourceIsCurrent)
           ? resolveCurrentWind({now:displayNow,metar:{text:cached.rawMetar,observedAt:cached.metarObsIso,fetchStatus:cached.metarFetchStatus}})??FALLBACK_WIND
           : cached.currentWind;
         commit({...cached,currentWind,runwayOperations:retainedRunways,lastReportedTemperature});

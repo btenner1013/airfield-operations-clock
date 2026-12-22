@@ -8,6 +8,7 @@ import {
   resolveCurrentWind,
   resolveCurrentWindDisplay,
 } from "../app/currentWind.ts";
+import { buildWindCompassModel } from "../app/windCompass.ts";
 
 const now = Date.parse("2026-08-05T20:00:00.000Z");
 const atisTime = "2026-08-05T19:54:00.000Z";
@@ -59,7 +60,20 @@ test("spoken and standard ATIS winds parse without borrowing METAR fields", () =
   assert.equal(parseAtisWind("MEM ATIS INFO S 1954Z. 31006KT 10SM.", atisTime)?.raw, "31006KT");
 });
 
-test("ATIS is preferred as one atomic record and stale or invalid ATIS falls back to one METAR record", () => {
+test("the complete surface observation excludes remarks, forecast and advisory winds", () => {
+  for (const text of ["RMK WIND 310 AT 20", "REMARKS 31020KT", "TEMPO 31020KT", "BECMG 31020KT",
+    "NOSIG 31020KT", "WS020/31020KT", "LLWS WIND 310 AT 20", "WIND SHEAR 31020KT",
+    "RWY 18R WIND 310 AT 20", "RUNWAY 27 WIND 31020KT"]) {
+    assert.equal(parseAtisWind("MEM ATIS INFO M 1454Z. 10SM. " + text, atisTime), null, text);
+    assert.equal(parseMetarWind("METAR KMEM 051950Z 10SM CLR " + text, metarTime), null, text);
+  }
+  assert.equal(parseAtisWind("MEM ATIS INFO M 1454Z. 180/04KT 10SM.", atisTime)?.raw, "18004KT");
+  assert.equal(parseMetarWind("180/04KT 10SM TEMPO 24012G22KT 180V280", metarTime)?.raw, "18004KT");
+  assert.equal(parseAtisWind("WIND CALM. LLWS 24030KT", atisTime)?.raw, "00000KT");
+  assert.equal(parseAtisWind("WIND VRB AT 3. RWY 18R WIND 24020KT", atisTime)?.raw, "VRB03KT");
+});
+
+test("newer ATIS is one atomic record and stale or invalid ATIS falls back to one METAR record", () => {
   const atisPreferred = resolveCurrentWind({
     now,
     atis: candidate("MEM ATIS INFO S. WIND VRB AT 3.", atisTime),
@@ -94,6 +108,69 @@ test("ATIS is preferred as one atomic record and stale or invalid ATIS falls bac
   assert.equal(resolveCurrentWind({ now, atis: candidate("WIND VRB AT 3", atisTime, "STALE"), metar: null }), null);
 });
 
+test("15:04Z split snapshot clears the 14:29Z SPECI gust on receipt of 14:54Z ATIS Mike", () => {
+  // Published 14:56:57Z in 869b7f6. The later matching METAR was not in this snapshot.
+  const now = Date.parse("2026-12-22T15:04:00Z");
+  const metar = candidate("SPECI KMEM 221429Z 17012G19KT 10SM BKN027 OVC036 13/09 A2993 RMK AO2 T01280089 $", "2026-12-22T14:29:00Z", "OK", 27);
+  const atis = {
+    ...candidate("MEM ATIS INFO M 1454Z. 17010KT 10SM BKN029 OVC034 13/09 A2993 (TWO NINER NINER THREE) RMK AO2 SLP134 T01330089 53001. ILS APCH IN USE RY 18L, 18R. SIMUL DEPS IN USE RY 18R 18C 18L. NOTICE TO AIRMEN. ILS RWY 9, 27 OTS, RY 36C ALS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. AIR CARRIERS REQUESTING DE-ICE CONTACT MEMPHIS DE-ICE FACILITY ON 131.9 THIRTY MINUTES PRIOR TO PUSH FOR COORDINATION. ...ADVS YOU HAVE INFO M", "2026-12-22T14:54:00Z", "OK", 2),
+    sourceIsCurrent: true,
+  };
+  assert.equal(resolveCurrentWind({ now, metar }).gustKt, 19);
+  const wind = resolveCurrentWind({ now, atis, metar });
+  assert.deepEqual(wind, {
+    directionType: "directional", directionDegrees: 170, speedKt: 10, gustKt: null,
+    variableFromDegrees: null, variableToDegrees: null, source: "ATIS",
+    observedAt: "2026-12-22T14:54:00.000Z", raw: "17010KT",
+  });
+  const compass = buildWindCompassModel(wind, now);
+  assert.equal(compass.observation, "ATIS · 1454Z");
+  assert.equal(compass.gust, null);
+  assert.equal(resolveCurrentWindDisplay(wind).primary, "170 @ 10");
+});
+
+test("newer complete METAR or SPECI replaces older ATIS gust and variable sector together", () => {
+  const atis = candidate("ATIS INFO A 2354Z. 17012G19KT 140V200.", "2026-12-31T23:54:00Z");
+  const now = Date.parse("2027-01-01T00:05:00Z");
+  for (const [token, display] of [["17010KT", "170 @ 10"], ["00000KT", "CALM"], ["VRB03KT", "VRB @ 03"]]) {
+    const metar = candidate(`SPECI KMEM 010002Z ${token} 10SM CLR`, "2027-01-01T00:02:00Z");
+    const wind = resolveCurrentWind({ now, atis, metar });
+    assert.equal(wind.source, "METAR");
+    assert.equal(wind.observedAt, "2027-01-01T00:02:00.000Z");
+    assert.equal(wind.gustKt, null);
+    assert.equal(wind.variableFromDegrees, null);
+    assert.equal(wind.variableToDegrees, null);
+    assert.equal(resolveCurrentWindDisplay(wind).primary, display);
+  }
+});
+
+test("newer missing, incomplete or retained METAR cannot displace an eligible ATIS wind", () => {
+  const atis = candidate("ATIS INFO A 1950Z. 17010KT 10SM.", metarTime);
+  const complete = candidate("METAR KMEM 051954Z 20020G35KT 10SM CLR", atisTime);
+  for (const metar of [candidate("METAR KMEM 051954Z 10SM CLR", atisTime),
+    candidate("METAR KMEM 051954Z 170//KT 10SM", atisTime),
+    { ...complete, sourceIsCurrent: false }, { ...complete, fetchStatus: "WARN_LAST_GOOD" }]) {
+    assert.equal(resolveCurrentWind({ now, atis, metar }).source, "ATIS");
+  }
+  assert.equal(resolveCurrentWind({ now, metar: { ...complete, fetchStatus: "WARN_LAST_GOOD" } }).source, "METAR");
+});
+
+test("only simultaneous observations use Board peak and sustained thresholds", () => {
+  assert.equal(resolveCurrentWind({ now, atis: candidate("17010KT", atisTime),
+    metar: candidate("19010G20KT", atisTime, "USED_LAST_GOOD") }).source, "METAR");
+  for (const [atisToken, metarToken, winner] of [
+    ["17010KT", "18010G16KT", "METAR"], ["17010KT", "18010G15KT", "ATIS"],
+    ["17010G21KT", "18014G20KT", "METAR"], ["17010G21KT", "18013G20KT", "ATIS"],
+    ["17010G26KT", "18015G20KT", "ATIS"], ["17010KT", "17010KT", "ATIS"],
+  ]) {
+    const atis = candidate(atisToken, atisTime);
+    const metar = candidate(metarToken, "2026-08-05T19:54:00Z");
+    const wind = resolveCurrentWind({ now, atis, metar });
+    assert.equal(wind.source, winner, [atisToken, metarToken].join(" / "));
+    assert.equal(wind.raw, winner === "ATIS" ? atisToken : metarToken);
+  }
+});
+
 test("the 13:04Z Clock uses the fresh 12:54Z METAR instead of last-known Quebec calm", () => {
   const now = Date.parse("2026-12-15T13:04:00Z");
   const quebec = candidate("MEM ATIS INFO Q 1154Z. 00000KT 10SM.", "2026-12-15T11:54:00Z", "WARN_LAST_GOOD", 62);
@@ -125,9 +202,13 @@ test("freshness boundaries are inclusive and source ages cannot manufacture mixe
   const atisBoundary = resolveCurrentWind({
     now,
     atis: candidate("WIND 300 AT 5", "2026-08-05T18:30:00.000Z", "OK", 90),
-    metar: candidate("METAR KMEM 051950Z 21008KT 10SM CLR", metarTime),
+    metar: null,
   });
   assert.equal(atisBoundary?.source, "ATIS");
+  assert.equal(resolveCurrentWind({
+    now, atis: candidate("WIND 300 AT 5", "2026-08-05T18:30:00.000Z", "OK", 90),
+    metar: candidate("METAR KMEM 051950Z 21008KT 10SM CLR", metarTime),
+  }).source, "METAR");
   const metarBoundary = resolveCurrentWind({
     now,
     atis: candidate("WIND 300 AT 5", atisTime, "OK", 91),

@@ -6,7 +6,7 @@ export type OpsBoardWeather = {
   taf?:string;
   atisText?:string;
   atisSourceIsCurrent?:boolean;
-  lastKnownGoodUsed?:{atis?:boolean};
+  lastKnownGoodUsed?:{atis?:boolean;metar?:boolean};
   atisReportedLetter?:string;
   atisReportIdentity?:string;
   atisFetchStatus?:string;
