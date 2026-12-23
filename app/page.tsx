@@ -43,7 +43,7 @@ import { buildFutureWxEvents, futureWxTime } from "./futureWxEvents";
 import SolarLunarInstrument from "./SolarLunarInstrument";
 import BirdWatchGlyph from "./BirdWatchGlyph";
 import CurrentWeatherTrend from "./CurrentWeatherTrend";
-import { normalizeCurrentOpsWeather, resolveCurrentWeatherReadings } from "./currentWeatherTrends";
+import { normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveReportedFlight } from "./currentWeatherTrends";
 import OperationalWarning from "./OperationalWarning";
 import { resolveWeatherAlertPlacement } from "./weatherAlertPlacement";
 import { describeForecastSources, formatForecastWind } from "./forecastPresentation";
@@ -415,10 +415,15 @@ export default function Home() {
     if(q.get("spawnFlyby")==="1") triggerSpawn((fbd==="ltr"||fbd==="rtl")?fbd:undefined);
     navigator.serviceWorker?.register("./service-worker.js").catch(()=>{});
   },[]);
+  // Keep the accepted observation available to the VIS row during a timeout or offline reload.
+  const [lastOpsReport,setLastOpsReport]=useState<Weather["currentOpsWeather"]>(null);
   // Weather refresh lifecycle — deliberately separate from the clock. One coordinator owns the
   // request, timeout, interval, wake listeners, supersession, cache, and unmount cleanup.
   useEffect(()=>{
-    const commit=(next:Weather)=>{weatherRef.current=next;setWeather(next);};
+    const commit=(next:Weather)=>{
+      weatherRef.current=next;setWeather(next);
+      if(next.currentOpsWeather)setLastOpsReport(next.currentOpsWeather);
+    };
     let opsSnapshot:OpsBoardWeather|null=null;
     const readRetained=()=>{
       try {
@@ -431,6 +436,7 @@ export default function Home() {
       const params = new URLSearchParams(window.location.search);
       const exact = params.get("debugExactTime");
       const displayNow = exact ? new Date(Number(exact)) : new Date();
+      setLastOpsReport(normalizeCurrentOpsWeather(readRetained()));
       const rawCache=localStorage.getItem("kmem-weather");
       const cached=restoreWeatherCache(rawCache, displayNow);
       const retainedRunways=restoreRunwayOperationsCache(rawCache, displayNow);
@@ -702,16 +708,20 @@ export default function Home() {
     (obscuration.type!=="none"&&!fx.obscurationVicinity)||effPhenomena.some(code=>/^[+-]?TS/.test(code)));
   const rvr=feed!=="OFFLINE"&&weather.requestStatus!=="ERROR"&&!currentPresentation.simulated
     ?currentRvr(weather.rvrObservations,now.getTime()):[];
-  const flightDisplayColor=flightCategoryDisplayColor(flightCat);
+  // Keep the operational category above freshness-gated for forecasts, lighting and flybys.
+  const displayedReport=!currentPresentation.simulated&&clock.source!=="PREVIEW"
+    ?resolveReportedFlight(weather.currentOpsWeather??lastOpsReport,now.getTime(),weather):null;
+  const reportedVisibility=displayedReport?.visibility;
+  const displayCategory=displayedReport?.category??flightCat;
+  const flightDisplayColor=flightCategoryDisplayColor(displayCategory);
   const fallbackReadingIsCurrent=currentPresentation.simulated||observedLightingWeather&&currentPresentation.condition!=="neutral";
   const reportedCeiling=currentReadings.ceiling?.value;
-  const reportedVisibility=currentReadings.visibility??currentReadings.visibilityLastKnown;
   const ceilingRestriction=restrictiveReading("ceiling",currentReadings.usesOps
     ?reportedCeiling?.kind==="height"?reportedCeiling.feet:null
     :fallbackReadingIsCurrent&&["BKN","OVC","VV"].includes(effCoverage)?effBase:null);
-  const visibilityRestriction=restrictiveReading("visibility",currentReadings.usesOps
-    ?currentReadings.visibility?.value??null
-    :fallbackReadingIsCurrent?effVisibility:null,currentReadings.visibility?.display[0]);
+  const visibilityRestriction=restrictiveReading("visibility",displayedReport
+    ?reportedVisibility?.value??null
+    :fallbackReadingIsCurrent?effVisibility:null,reportedVisibility?.display[0]);
   const readout=(label:string,restriction:ReturnType<typeof restrictiveReading>)=>restriction
     ?<span className="current-flight-restriction" data-category={restriction.category} style={{color:restriction.color}}
       title={restriction.category}>{label}</span>:label;
@@ -825,9 +835,9 @@ export default function Home() {
             {windShear&&<div className="wind-shear-strip" role="status" aria-atomic="true" data-stale={windShear.stale} data-microburst={windShear.microburst} title={`${windShear.stale?"Last reported ":""}${windShear.microburst?"Microburst":"Wind shear"} ${windShear.alertOnly?"alert":"advisory"} · ATIS ${windShear.letter}${windShear.stale?" stale":""}`}>
               <strong>{!windShear.microburst&&<WindSymbol className="wind-label-symbol" />}{windShear.microburst?"MICROBURST":"WIND SHEAR"} {windShear.alertOnly?"ALERT":"ADV"}</strong><small>{windShear.stale?`ATIS ${windShear.letter} STALE`:`ATIS ${windShear.letter}`}</small>
             </div>}
-            <div className="wind-flight-meta-centered" data-vis-last-known={!!currentReadings.visibilityLastKnown||undefined}>
-              <span className="flight-cat-pill" style={{ borderColor: flightDisplayColor, color: flightDisplayColor, background: `${flightDisplayColor}22` }}>{!currentReadings.usesOps && !currentPresentation.simulated && metarState === "STALE" ? "STALE" : flightCat.cat}</span>
-              <span className="wind-vis-tag">{currentReadings.visibilityLastKnown?"VIS LAST KNOWN":"VIS"} <strong title={reportedVisibility?.title}>{readout(currentReadings.usesOps ? reportedVisibility?.display??"— SM" : `${effVisibility ?? "—"} SM`,visibilityRestriction)}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} /></strong></span>
+            <div className="wind-flight-meta-centered">
+              <span className="flight-cat-pill" style={{ borderColor: flightDisplayColor, color: flightDisplayColor, background: `${flightDisplayColor}22` }}>{displayCategory.cat}</span>
+              <span className="wind-vis-tag">VIS <strong title={reportedVisibility?.title}>{readout(displayedReport ? reportedVisibility?.display??"— SM" : `${effVisibility ?? "—"} SM`,visibilityRestriction)}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} /></strong></span>
             </div>
           </div>
         </article>

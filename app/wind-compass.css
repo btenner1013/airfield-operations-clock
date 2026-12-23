@@ -1,15 +1,5 @@
 /* A readable wind instrument inside the existing card; no rail or clock changes. */
 .wind-card { container-type: inline-size; }
-.wind-card .wind-flight-meta-centered[data-vis-last-known] { gap: 6px; }
-.wind-card [data-vis-last-known] .flight-cat-pill {
-  font-size: clamp(11px, 5cqw, 13px); line-height: 1.1; padding-inline: 6px;
-}
-.info .wind-card [data-vis-last-known] .wind-vis-tag {
-  font-size: clamp(10px, 4.5cqw, 12px); line-height: 1; text-align: right; white-space: nowrap;
-}
-.info .wind-card [data-vis-last-known] .wind-vis-tag strong {
-  display: block; font-size: clamp(12px, 5.25cqw, 14px); line-height: 1;
-}
 .wind-label-symbol { display:inline-block; vertical-align:-.19em; margin-inline-end:.25em; }
 /* Keep the shear label and its forecast together where space allows. */
 .future-wx-copy .future-wx-shear { display:flex; flex-wrap:wrap; column-gap:.5em; }

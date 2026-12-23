@@ -1,4 +1,5 @@
 import { parseAviationSky, type AviationSky } from "./aviationWeatherPriority.ts";
+import { reportedFlightCategory } from "./currentSky.ts";
 import { parseMetarObservedAt } from "./weatherRefresh.ts";
 import type { Weather } from "./weatherTypes";
 
@@ -20,7 +21,6 @@ export type CurrentWeatherTrends = Record<CurrentTrendMetric,TrendComparison|nul
 type CurrentReading<T> = { value:T; display:string; title:string };
 export type CurrentWeatherReadings = {
   usesOps:boolean; feedDelayed:boolean; ceiling:CurrentReading<CeilingReading>|null; visibility:CurrentReading<number>|null; temperature:CurrentReading<number>|null; dewPoint:CurrentReading<number>|null; trends:CurrentWeatherTrends;
-  visibilityLastKnown:CurrentReading<number>|null;
 };
 
 // Two normal ten-minute updater cadences. A delayed JSON suppresses trend arrows,
@@ -81,21 +81,23 @@ function normalizeRetainedVisibility(raw:unknown):RetainedVisibility|null {
   return value!==null&&display&&observedAt&&(source==="ATIS"||source==="METAR")?{value,display,source,observedAt}:null;
 }
 
-function confirmedMetarUnlimited(data:Record<string,unknown>):boolean {
-  const raw=string(data.metar),observedAt=timestamp(data.metarObservedZ);
-  if(data.metarCeilingFt!==undefined&&data.metarCeilingFt!==null||data.atisCeilingFt!==undefined&&data.atisCeilingFt!==null) return false;
-  if(!raw||!observedAt) return false;
+function matchingMetarBody(raw:string|null,observedAt:string|null) {
+  if(!raw||!observedAt) return null;
   const core=raw.toUpperCase().replace(/\s+/g," ").trim().split(/\sRMK(?:\s|$)/)[0].replace(/=$/,"");
-  if(!/^(?:(?:METAR|SPECI)\s+)?(?:COR\s+)?KMEM\s+(?:COR\s+)?\d{6}Z\b/.test(core)) return false;
-  if(parseMetarObservedAt(core,undefined,new Date(observedAt))!==observedAt) return false;
+  if(!/^(?:(?:METAR|SPECI)\s+)?(?:COR\s+)?KMEM\s+(?:COR\s+)?\d{6}Z\b/.test(core)) return null;
+  return parseMetarObservedAt(core,undefined,new Date(observedAt))===observedAt?core:null;
+}
+
+function confirmedMetarUnlimited(core:string|null):boolean {
+  if(!core)return false;
   // Upstream null means either unlimited or missing. Never infer unlimited from
   // missing/malformed layers, even when another token happens to say CLR.
   if(core.split(/\s+/).some(token=>/^(?:BKN|OVC|VV)/.test(token)||/^(?:FEW|SCT)/.test(token)&&!/^(?:FEW|SCT)\d{3}(?:CB|TCU)?$/.test(token))) return false;
   return parseAviationSky(core).ceilingUnlimited;
 }
 
-function currentAtisWeatherBody(data:Record<string,unknown>,source:SourceEvidence|null):string|null {
-  if(data.atisSourceIsCurrent!==true||source?.status!=="OK"||!source.observedAt) return null;
+function selectedAtisWeatherBody(data:Record<string,unknown>,source:SourceEvidence|null):string|null {
+  if(!source?.observedAt) return null;
   const raw=string(data.atisText)?.toUpperCase().replace(/\s+/g," ");
   const header=raw?.match(/^(?:K?MEM|MEMPHIS(?: INTL)?)\s+(?:(?:ARR(?:IVAL)?|DEP(?:ARTURE)?)\s+)?(?:D-)?ATIS\s+(?:(?:ARR(?:IVAL)?|DEP(?:ARTURE)?)\s+)?INFO(?:RMATION)?\s+([A-Z])\s+(\d{4})Z\b/);
   if(!raw||!header) return null;
@@ -128,7 +130,8 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
   if(!keys.some(key=>Object.prototype.hasOwnProperty.call(data,key))) return undefined;
   const sources=object(data.obsFieldSources);
   let ceilingValue:CeilingReading|null=null,ceilingSource=sourceEvidence(data,sources.ceiling),ceilingDisplay:string|null=null;
-  const atisBody=ceilingSource?.source==="ATIS"?currentAtisWeatherBody(data,ceilingSource):null;
+  const atisBody=ceilingSource?.source==="ATIS"?selectedAtisWeatherBody(data,ceilingSource):null;
+  const currentAtis=data.atisSourceIsCurrent===true&&ceilingSource?.status==="OK";
   const feet=inRange(data.ceilingFt,0,100000);
   if(feet!==null&&Number.isInteger(feet)) {
     const label=string(data.ceilingDisplay);
@@ -138,14 +141,16 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
   } else if(data.ceilingFt===null&&/^UNL(?:IMITED)?(?:\s*\(UNL\))?$/i.test(string(data.ceilingDisplay)||"")) {
     if(sources.ceiling==="ATIS"&&confirmedAtisUnlimited(data,atisBody)) {
       ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";
-    } else if(sources.ceiling==="NONE"&&confirmedMetarUnlimited(data)) {
+      if(ceilingSource&&!currentAtis)ceilingSource.rejected=true;
+    } else if(sources.ceiling==="NONE"&&data.metarCeilingFt==null&&data.atisCeilingFt==null&&
+        confirmedMetarUnlimited(matchingMetarBody(string(data.metar),timestamp(data.metarObservedZ)))) {
       ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";ceilingSource=sourceEvidence(data,"METAR");
     }
   }
   const sourceCeiling=ceilingSource?data[`${ceilingSource.source.toLowerCase()}CeilingFt`]:undefined;
   if(sourceCeiling!==undefined&&ceilingValue?.kind==="height"&&sourceCeiling!==ceilingValue.feet) ceilingValue=null;
   // Unlimited alone verifies the ceiling, but supplies no cloud coverage.
-  const decodedAtis=atisBody&&ceilingValue?parseAviationSky(atisBody.replace(/\bSKY CLEAR\b/g,"CLR")):null;
+  const decodedAtis=currentAtis&&atisBody&&ceilingValue?parseAviationSky(atisBody.replace(/\bSKY CLEAR\b/g,"CLR")):null;
   const atisSky=decodedAtis&&(ceilingValue?.kind==="unlimited"?decodedAtis.ceilingUnlimited:decodedAtis.ceilingFt===ceilingValue?.feet)
     ?decodedAtis:null;
   const visibilitySource=sourceEvidence(data,sources.visibility),visibilityValue=inRange(data.visibilitySm,0,100);
@@ -179,9 +184,44 @@ function validReference(snapshot:CurrentOpsWeatherSnapshot):boolean {
   return elapsed>0&&elapsed<=3*3600000+60000;
 }
 
+/** The VIS row can show dated observations without promoting them to current weather. */
+export function resolveReportedFlight(snapshot:CurrentOpsWeatherSnapshot|null|undefined,nowMs:number,
+    legacy?:Pick<Weather,"source"|"rawMetar"|"metarObsIso">) {
+  let visibility:CurrentReading<number>|null=null,ceiling:CeilingReading|null=null;
+  if(snapshot&&isCurrent(snapshot.updatedAt,nowMs,Infinity)) {
+    const latest=Date.parse(snapshot.updatedAt!)+5*60000;
+    const validTime=(time:string|null)=>isCurrent(time,nowMs,Infinity)&&Date.parse(time!)<=latest;
+    const reported=(source:SourceEvidence|null):source is SourceEvidence=>!!source?.ageValid&&
+      /^(?:OK|WARN_SOURCE|STALE_SOURCE|USED_LAST_GOOD|WARN_LAST_GOOD|STALE_LAST_GOOD)$/.test(source.status??"")&&validTime(source.observedAt);
+    const {value,display,source}=snapshot.visibility;
+    const retained=snapshot.visibilityLastKnown;
+    if(value!==null&&display&&reported(source)) {
+      visibility={value,display,title:`${source.source} ${source.observedAt}`};
+    } else if(retained&&validTime(retained.observedAt)&&Date.parse(retained.observedAt)<=Date.parse(snapshot.updatedAt!)) {
+      visibility={value:retained.value,display:retained.display,title:`${retained.source} ${retained.observedAt}`};
+    }
+    if(reported(snapshot.ceiling.source))ceiling=snapshot.ceiling.value;
+  } else if(!snapshot&&legacy?.source==="METAR") {
+    // Older installations can have only the dated raw METAR. Never fill omissions in a selected snapshot from it.
+    const observedAt=timestamp(legacy.metarObsIso);
+    const body=matchingMetarBody(string(legacy.rawMetar),observedAt);
+    if(body&&isCurrent(observedAt,nowMs,Infinity)) {
+      const sky=parseAviationSky(body);
+      const token=body.match(/(?:^|\s)([PM]?(?:\d+ )?\d+(?:\/\d+)?)SM(?:\s|$)/)?.[1];
+      const value=inRange(sky.visibilitySm,0,99),display=visibilityDisplay(value,token?token+" SM":null);
+      if(value!==null&&display)visibility={value,display,title:"METAR "+observedAt};
+      if(sky.ceilingFt!==null)ceiling={kind:"height",feet:sky.ceilingFt};
+      else if(confirmedMetarUnlimited(body))ceiling={kind:"unlimited"};
+    }
+  }
+  const category=reportedFlightCategory(visibility?.value??null,ceiling?.kind==="height"?ceiling.feet:null,
+    ceiling?.kind==="unlimited",visibility?.display[0]);
+  return {visibility,category};
+}
+
 /** Recheck generation and each selected observation on every render, including after sleep. */
 export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simulated=false):CurrentWeatherReadings {
-  const snapshot=weather.currentOpsWeather,result:CurrentWeatherReadings={usesOps:!simulated&&snapshot!==undefined,feedDelayed:false,ceiling:null,visibility:null,visibilityLastKnown:null,temperature:null,dewPoint:null,trends:emptyTrends()};
+  const snapshot=weather.currentOpsWeather,result:CurrentWeatherReadings={usesOps:!simulated&&snapshot!==undefined,feedDelayed:false,ceiling:null,visibility:null,temperature:null,dewPoint:null,trends:emptyTrends()};
   if(simulated||!snapshot||weather.requestStatus==="ERROR"||weather.feedStatus==="OFFLINE") return result;
   // Missing/malformed/future generations are not evidence. An older generation can
   // still contain a current METAR/ATIS; never renew that observation's own age.
@@ -197,18 +237,6 @@ export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simul
   const visibility=snapshot.visibility, visibilitySource=visibility.source;
   if(visibilitySource?.status==="OK") {
     result.visibility=read(visibility,"visibility",visibility.display,CURRENT_VISIBILITY_MAX_AGE_MINUTES[visibilitySource.source]);
-  }
-  if(!result.visibility&&visibility.value!==null&&visibility.display&&visibilitySource?.ageValid&&
-    /^(?:OK|WARN_SOURCE|STALE_SOURCE|USED_LAST_GOOD|WARN_LAST_GOOD|STALE_LAST_GOOD)$/.test(visibilitySource.status??"")&&
-    isCurrent(visibilitySource.observedAt,nowMs,Infinity)&&Date.parse(visibilitySource.observedAt!)<=Date.parse(updatedAt)+5*60000) {
-    result.visibilityLastKnown={value:visibility.value,display:visibility.display,
-      title:`Last known visibility; ${visibilitySource.source} ${visibilitySource.observedAt} (${visibilitySource.status})`};
-  }
-  const retained=snapshot.visibilityLastKnown;
-  if(!result.visibility&&!result.visibilityLastKnown&&retained&&isCurrent(retained.observedAt,nowMs,Infinity)&&
-    Date.parse(retained.observedAt)<=Date.parse(updatedAt)+5*60000) {
-    result.visibilityLastKnown={value:retained.value,display:retained.display,
-      title:`Last known visibility; ${retained.source} ${retained.observedAt}`};
   }
   const temp=snapshot.temperature.value;
   result.temperature=read(snapshot.temperature,"actual temperature",temp===null?null:String(Math.round(temp*9/5+32)));

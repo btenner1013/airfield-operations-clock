@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
-import {normalizeCurrentOpsWeather,normalizeReportedTrend,resolveCurrentWeatherReadings} from '../app/currentWeatherTrends.ts';
+import {normalizeCurrentOpsWeather,normalizeReportedTrend,resolveCurrentWeatherReadings,resolveReportedFlight} from '../app/currentWeatherTrends.ts';
 import {getFlightCategory,restrictiveReading} from '../app/currentSky.ts';
 import {mergeWeather} from '../app/weatherRefresh.ts';
 const now=Date.parse('2026-10-16T22:56:00Z');
@@ -21,6 +21,7 @@ function payload(overrides={}) {
 }
 const weather=(data=payload(),overrides={})=>({currentOpsWeather:normalizeCurrentOpsWeather(data),requestStatus:'IDLE',feedStatus:'DEGRADED',...overrides});
 const read=(data=payload(),at=now,overrides={})=>resolveCurrentWeatherReadings(weather(data,overrides),at);
+const reported=(data=payload(),at=now)=>resolveReportedFlight(normalizeCurrentOpsWeather(data),at);
 const directions=t=>Object.fromEntries(Object.entries(t.trends).map(([k,v])=>[k,v?.direction??null]));
 const none={ceiling:null,visibility:null,temperature:null};
 const expected={ceiling:'down',visibility:'steady',temperature:'up'};
@@ -70,10 +71,10 @@ test('generation age is rechecked on ticks and frozen JSON cannot renew observat
  assert.deepEqual(directions(read(payload({allFeedsUpdatedZ:'2026-10-16T23:01:00Z',trendReferenceTimestampZ:'2026-10-16T20:05:00Z'}))),expected);
 });
 
-test('hard stale boundaries keep the existing ceiling and temperature rules and mark degraded visibility last known',()=>{
+test('hard stale boundaries keep current readings and trends separate from reported visibility',()=>{
  const data=payload({metarObservedZ:'2026-10-16T21:41:00.001Z',metarAgeMinutes:74,atisObservedZ:'2026-10-16T21:26:00.001Z',atisAgeMinutes:89,atisFetchStatus:'WARN_SOURCE'});
  assert.deepEqual(directions(read(data)),{...expected,visibility:null});
- assert.equal(read(data).visibilityLastKnown?.display,'10 SM');
+ assert.equal(reported(data).visibility?.display,'10 SM');
  assert.deepEqual(fields(read({...data,metarObservedZ:'2026-10-16T21:41:00Z'})),{ceiling:null,visibility:null,temperature:'63'});
  assert.deepEqual(fields(read({...data,atisObservedZ:'2026-10-16T21:26:00Z'})),{ceiling:'6,500 FT',visibility:null,temperature:null});
  for(const status of ['STALE_SOURCE','ERROR','USED_LAST_GOOD','UNKNOWN',undefined]) {
@@ -97,17 +98,101 @@ test('Whiskey visibility is current while its degraded METAR and retained readin
  const current=read(snapshot,at);
  assert.equal(current.visibility?.display,'10 SM');
  assert.match(current.visibility.title,/ATIS 2026-12-18T02:54:00/);
- assert.equal(current.visibilityLastKnown,null);
+ assert.equal(reported(snapshot,at).visibility.display,'10 SM');
  const older={...snapshot,obsFieldSources:{...snapshot.obsFieldSources,visibility:'METAR'},visibilitySm:8,visibilityDisplay:'8 SM'};
  assert.equal(read(older,at).visibility,null);
- assert.match(read(older,at).visibilityLastKnown?.title,/METAR 2026-12-18T01:54:00/);
- assert.equal(read(older,at).visibilityLastKnown?.display,'8 SM');
+ assert.match(reported(older,at).visibility?.title,/METAR 2026-12-18T01:54:00/);
+ assert.equal(reported(older,at).visibility?.display,'8 SM');
  assert.equal(read(older,at).trends.visibility,null);
  const retained={...snapshot,atisFetchStatus:'WARN_LAST_GOOD',lastKnownGoodUsed:{atis:true},atisSourceIsCurrent:false};
  assert.equal(read(retained,at).visibility,null);
- assert.equal(read(retained,at).visibilityLastKnown?.display,'10 SM');
- assert.equal(read({...retained,atisAgeMinutes:-1},at).visibilityLastKnown,null);
- assert.equal(read(snapshot,Date.parse('2026-12-18T03:54:00Z')).visibilityLastKnown?.display,'10 SM');
+ assert.equal(reported(retained,at).visibility?.display,'10 SM');
+ assert.equal(reported({...retained,atisAgeMinutes:-1},at).visibility,null);
+ assert.equal(reported(snapshot,Date.parse('2026-12-18T03:54:00Z')).visibility?.display,'10 SM');
+});
+
+test('Dec 22 2356Z Bravo stays VIS 10 SM / VFR, then Charlie takes over before the new METAR',()=>{
+ const stamp=Date.parse('2026-12-22T23:56:00Z'), bravoTime='2026-12-22T22:54:00Z',charlieTime='2026-12-22T23:54:00Z';
+ const bravo=payload({
+  allFeedsUpdatedZ:'2026-12-22 23:45Z',
+  metar:'METAR KMEM 222254Z 12008KT 10SM BKN045 OVC050 16/10 A2971 RMK AO2 PK WND 15029/2201 DZB12E29 SLP058 P0000 T01610100 $',
+  atisText:'MEM ATIS INFO B 2254Z. 12008KT 10SM BKN045 OVC050 16/10 A2971 (TWO NINER SEVEN ONE)',
+  metarObservedZ:bravoTime,atisObservedZ:bravoTime,atisReportedLetter:'B',atisReportIdentity:'B:2254Z',
+  metarFetchStatus:'OK',metarAgeMinutes:52,atisAgeMinutes:52,
+  obsFieldSources:{visibility:'ATIS',ceiling:'ATIS'},metarCeilingFt:4500,atisCeilingFt:4500,ceilingFt:4500,ceilingDisplay:'4500 FT',
+ });
+ const charlie={...bravo,allFeedsUpdatedZ:'2026-12-22 23:55Z',
+  metarFetchStatus:'WARN_SOURCE',metarAgeMinutes:62,atisAgeMinutes:2,
+  atisText:'MEM ATIS INFO C 2354Z. 13015G21KT 10SM OVC060 17/09 A2969 (TWO NINER SIX NINER).',
+  atisObservedZ:charlieTime,atisReportedLetter:'C',atisReportIdentity:'C:2354Z',
+  atisCeilingFt:6000,obsFieldSources:{visibility:'ATIS',ceiling:'METAR'}};
+ const matched={...charlie,allFeedsUpdatedZ:'2026-12-23 00:05Z',
+  metar:'METAR KMEM 222354Z 13015G21KT 10SM OVC060 17/09 A2969 RMK AO2 SLP052 60002 T01670094 10183 20150 58016 $',
+  metarObservedZ:charlieTime,metarFetchStatus:'OK',metarAgeMinutes:12,atisAgeMinutes:12,
+  metarCeilingFt:6000,ceilingFt:6000,ceilingDisplay:'6000 FT',obsFieldSources:bravo.obsFieldSources};
+ assert.equal(read(bravo,stamp).visibility,null);
+ assert.equal(read(bravo,stamp).trends.visibility,null);
+ for(const [snapshot,at,source,height] of [[bravo,stamp,bravoTime,4500],[charlie,stamp+60000,charlieTime,4500],[matched,stamp+600000,charlieTime,6000]]) {
+  const row=reported(snapshot,at);
+  assert.equal(row.visibility.display,'10 SM');
+  assert.equal(row.visibility.title,'ATIS '+new Date(source).toISOString());
+  assert.equal(row.category.cat,'VFR');
+  assert.equal(read(snapshot,at).ceiling.value.feet,height);
+ }
+ assert.equal(read(charlie,stamp+60000).visibility.display,'10 SM');
+ const recovery={...charlie,visibilitySm:2,atisVisibilitySm:2,visibilityDisplay:'2 SM'};
+ assert.equal(reported(recovery,stamp+60000).category.cat,'IFR');
+});
+
+test('aged observations keep all four category colors without reactivating trends, even offline',()=>{
+ const later=now+6*3600000;
+ for(const [vis,display,feet,expected] of [[10,'10 SM',4500,'VFR'],[10,'10 SM',3000,'MVFR'],[5,'5 SM',4500,'MVFR'],
+  [2,'2 SM',4500,'IFR'],[10,'10 SM',500,'IFR'],[0.5,'1/2 SM',4500,'LIFR'],[10,'10 SM',400,'LIFR'],
+  [0,'0 SM',4500,'LIFR'],[1,'M1 SM',4500,'LIFR'],[5,'P5 SM',4500,'VFR']]) {
+  const stale=payload({metarFetchStatus:'STALE_SOURCE',atisFetchStatus:'STALE_LAST_GOOD',atisSourceIsCurrent:false,lastKnownGoodUsed:{atis:true},
+   visibilitySm:vis,visibilityDisplay:display,atisVisibilitySm:vis,ceilingFt:feet,ceilingDisplay:feet+' FT',metarCeilingFt:feet});
+  for(const status of [{},{feedStatus:'OFFLINE'},{requestStatus:'ERROR'}]) {
+   const w=weather(stale,status),row=resolveReportedFlight(w.currentOpsWeather,later),current=resolveCurrentWeatherReadings(w,later);
+   assert.equal(row.visibility.display,display);
+   assert.equal(row.category.cat,expected);
+   assert.equal(row.category.color,getFlightCategory({LIFR:0,IFR:2,MVFR:4,VFR:10}[expected],null,'CLR').color);
+   assert.deepEqual(fields(current),none);
+   assert.deepEqual(directions(current),none);
+  }
+ }
+});
+
+test('missing, malformed and future fields never imply clear skies or good visibility',()=>{
+ const noVis=payload({visibilitySm:null,visibilityDisplay:'--',atisVisibilitySm:null});
+ const noSky=payload({ceilingFt:null,ceilingDisplay:'UNL',metarCeilingFt:null,metar:'METAR KMEM 162154Z 10SM BKN///'});
+ for(const data of [noVis,noSky,{...noVis,metarCeilingFt:900,ceilingFt:900,ceilingDisplay:'900 FT'},
+  {...noSky,visibilitySm:2,visibilityDisplay:'2 SM',atisVisibilitySm:2},
+  payload({metarFetchStatus:'ERROR'}),payload({atisFetchStatus:'ERROR'}),payload({metarCeilingFt:500}),
+  payload({atisVisibilitySm:8}),payload({visibilityDisplay:'6 SM'}),payload({atisObservedZ:'2026-10-16T23:05:00Z'}),
+  payload({allFeedsUpdatedZ:'2026-10-16T23:05:00Z'}),{},null]){
+  assert.equal(reported(data).category.cat,'UNAVAILABLE');
+ }
+ assert.equal(reported(noVis).visibility,null);
+ assert.equal(reported(noSky).visibility.display,'10 SM');
+ assert.equal(reported({...noSky,visibilitySm:0.5,visibilityDisplay:'1/2 SM',atisVisibilitySm:0.5}).category.cat,'LIFR');
+ assert.equal(reported({...noVis,ceilingFt:400,ceilingDisplay:'400 FT',metarCeilingFt:400}).category.cat,'LIFR');
+});
+
+test('a dated legacy METAR can supply the display only when no selected Ops snapshot exists',()=>{
+ const legacy={source:'METAR',rawMetar:'METAR KMEM 162154Z 12008KT 1 1/2SM BKN045 OVC050 16/10 A2971',metarObsIso:'2026-10-16T21:54:00Z'};
+ const replay=(changes={},snapshot=null)=>resolveReportedFlight(snapshot,now+3600000,{...legacy,...changes});
+ assert.equal(replay().visibility.display,'1 1/2 SM');
+ assert.equal(replay().category.cat,'IFR');
+ assert.equal(replay({rawMetar:'METAR KMEM 162154Z 12008KT 10SM SCT045'}).category.cat,'VFR');
+ assert.equal(replay({rawMetar:'METAR KMEM 162154Z 12008KT 10SM FEW012 BKN///'}).category.cat,'UNAVAILABLE');
+ for(const changes of [{source:'MODEL'},{metarObsIso:'2026-10-16T21:55:00Z'},
+  {rawMetar:'METAR KJFK 162154Z 12008KT 10SM CLR'},{rawMetar:'METAR KMEM 162154Z 12008KT CLR RMK 10SM'}]) {
+  assert.equal(replay(changes).visibility,null);
+  assert.equal(replay(changes).category.cat,'UNAVAILABLE');
+ }
+ const missing=normalizeCurrentOpsWeather(payload({visibilitySm:null,visibilityDisplay:'--'}));
+ assert.equal(replay({},missing).visibility,null);
+ assert.equal(replay({},missing).category.cat,'UNAVAILABLE');
 });
 
 test('a separately retained visibility survives omitted fields without becoming a current observation',()=>{
@@ -117,13 +202,14 @@ test('a separately retained visibility survives omitted fields without becoming 
   obsFieldSources:{ceiling:'METAR',visibility:'NONE',tempDp:'ATIS'},visibilityLastKnown});
  const r=read(data);
  assert.equal(r.visibility,null);
- assert.deepEqual(r.visibilityLastKnown,{value:8,display:'8 SM',title:'Last known visibility; METAR 2026-10-16T21:54:00.000Z'});
+ assert.deepEqual(reported(data).visibility,{value:8,display:'8 SM',title:'METAR 2026-10-16T21:54:00.000Z'});
+ assert.equal(reported(data).category.cat,'VFR');
  assert.equal(r.trends.visibility,null);
  for(const invalid of [{...visibilityLastKnown,display:'6 SM'},{...visibilityLastKnown,source:'MODEL'},
-  {...visibilityLastKnown,observedZ:'2026-10-16T23:10:00Z'}]) {
-  assert.equal(read({...data,visibilityLastKnown:invalid}).visibilityLastKnown,null);
+  {...visibilityLastKnown,observedZ:'2026-10-16T22:56:00Z'},{...visibilityLastKnown,observedZ:'2026-10-16T23:10:00Z'}]) {
+  assert.equal(reported({...data,visibilityLastKnown:invalid}).visibility,null);
  }
- assert.equal(read(payload({visibilityLastKnown})).visibilityLastKnown,null);
+ assert.equal(reported(payload({visibilityLastKnown})).visibility.display,'10 SM');
 });
 
 test('missing, malformed, or source-incompatible values hide independently and never borrow a METAR number',()=>{
@@ -208,9 +294,19 @@ test('ATIS unlimited expires at its observation age and preserves other ATIS met
  const expired=read(papaCeiling,Date.parse('2026-12-15T11:54:00Z'));
  assert.equal(expired.ceiling,null);
  assert.equal(expired.visibility,null);
- assert.equal(expired.visibilityLastKnown?.display,'10 SM');
+ assert.equal(reported(papaCeiling,Date.parse('2026-12-15T11:54:00Z')).visibility?.display,'10 SM');
  assert.equal(expired.temperature?.display,'32');
  for(const status of [{requestStatus:'ERROR'},{feedStatus:'OFFLINE'}]) assert.equal(read(papaCeiling,papaNow,status).ceiling,null);
+});
+
+test('explicitly reported unlimited sky remains evidence for the VIS category only after expiry',()=>{
+ const at=papaNow+5*3600000;
+ for(const data of [papaCeiling,{...papaCeiling,atisSourceIsCurrent:false,atisFetchStatus:'WARN_LAST_GOOD'}]){
+  assert.equal(reported(data,at).category.cat,'VFR');
+  assert.equal(read(data,at).ceiling,null);
+  assert.equal(read(data,at).visibility,null);
+  assert.equal(reported({...data,atisText:papaAtis('BKN///')},at).category.cat,'UNAVAILABLE');
+ }
 });
 
 test('current selected dew point is Fahrenheit and absent on missing, stale, offline, or simulated inputs',()=>{
@@ -289,10 +385,15 @@ test('page uses JSON readouts/category without changing enhanced METAR sky, feel
  assert.equal((page.match(/<CurrentWeatherTrend /g)||[]).length,3);
  assert.match(page,/current-temperature[^\n]*currentReadings.temperature\?\.display/);
  assert.match(page,/current-ceiling[^\n]*currentReadings.ceiling\?\.display/);
- assert.match(page,/reportedVisibility=currentReadings\.visibility\?\?currentReadings\.visibilityLastKnown/);
- assert.match(page,/wind-vis-tag[^\n]*"VIS LAST KNOWN"[^\n]*reportedVisibility\?\.display/);
+ assert.match(page,/resolveReportedFlight\(weather\.currentOpsWeather\?\?lastOpsReport,now\.getTime\(\),weather\)/);
+ assert.match(page,/wind-vis-tag">VIS [^\n]*reportedVisibility\?\.display/);
+ assert.match(page,/flight-cat-pill[^\n]*\{displayCategory\.cat\}/);
+ assert.doesNotMatch(page,/VIS LAST KNOWN|data-vis-last-known/);
+ assert.doesNotMatch(readFileSync(new URL('../app/wind-compass.css',import.meta.url),'utf8'),/data-vis-last-known/);
  assert.match(page,/getFlightCategory\(currentReadings.visibility\?\.value/);
- assert.match(page,/!currentReadings.usesOps && !currentPresentation.simulated && metarState === "STALE"/);
+ assert.match(page,/buildFutureWxEvents\(eventTaf[^;]*category:flightCat\.cat/);
+ assert.match(page,/flybyPolicy\(\{\s*category: flightCat\.cat/);
+ assert.match(page,/observedLightingWeather\?flightCat\.cat:"UNAVAILABLE"/);
  for(const label of ['FEELS LIKE','HUMIDITY']) assert.doesNotMatch(page.match(new RegExp('<div><span>'+label+'[\\s\\S]*?<\\/div>'))?.[0]||'',/CurrentWeatherTrend/);
  assert.doesNotMatch(page.slice(page.indexOf('className="forecast-card')),/CurrentWeatherTrend/);
  assert.match(page,/condition:metar\?\.condition\?\?model\.condition/);
