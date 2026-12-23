@@ -1,145 +1,39 @@
-"use client";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { drawSleighTeam } from "./santaSleighArt";
-import { santaPassDurationMs as passDuration, santaWaitMs } from "./santaCadence";
-import "./santa-flyby.css";
-import { paintFallingPresent, santaDropSchedule, presentLifetime } from "./santaPresentArt";
+import {drawSleighTeam, santaSackAnchor} from "./santaSleighArt";
+import {paintFallingPresent, presentLifetime, santaDropSchedule} from "./santaPresentArt";
+import {santaPassDurationMs} from "./santaCadence";
+import type {HolidayStage} from "./holidayPlacement";
 
-type Direction="ltr"|"rtl";
-type Aircraft={id:number;top:number;direction:Direction};
-type Sleigh={direction:Direction;top:number};
-const defaultTop=12.5; // Midpoint of the C-17’s 9–16% lane.
-const alternate=(direction:Direction):Direction=>direction==="ltr"?"rtl":"ltr";
-
-export default function SantaFlyby({aircraft,aircraftEligible,enabled}:{aircraft:Aircraft|null;aircraftEligible:boolean;enabled:boolean}) {
-  const previous=useRef<Aircraft|null>(null);
-  const lastTop=useRef(defaultTop);
-  const lastDirection=useRef<Direction|null>(null);
-  const canvas=useRef<HTMLCanvasElement>(null);
-  const giftCanvas=useRef<HTMLCanvasElement>(null);
-  const [sleigh,setSleigh]=useState<Sleigh|null>(null);
-
-  useEffect(()=>{
-    const departed=previous.current;
-    previous.current=enabled?aircraft:null;
-    if(!enabled||aircraft){
-      setSleigh(null);
-      if(!enabled){
-        lastDirection.current=null;
-        lastTop.current=defaultTop;
-      }else if(aircraft){
-        lastTop.current=aircraft.top;
-      }
-      return;
-    }
-    if(sleigh)return;
-
-    let pending:number|undefined;
-    const cancel=()=>window.clearTimeout(pending);
-    const regularWait=(continuing:boolean)=>santaWaitMs({aircraftEligible,afterAircraft:false,continuing});
-    const queue=(delay:number)=>{
-      cancel();
-      if(document.hidden)return;
-      const queuedAt=performance.now();
-      pending=window.setTimeout(()=>{
-        if(document.hidden)return;
-        // No catch-up flyby from a delayed background timer.
-        if(performance.now()-queuedAt>delay+1400){
-          queue(regularWait(false));
-          return;
-        }
-        const direction=alternate(lastDirection.current??departed?.direction??"rtl");
-        lastDirection.current=direction;
-        setSleigh({direction,top:lastTop.current});
-      },delay);
-    };
-    const onVisibility=()=>queue(regularWait(false));
-    queue(departed?santaWaitMs({aircraftEligible,afterAircraft:true,continuing:false}):regularWait(lastDirection.current!==null));
-    document.addEventListener("visibilitychange",onVisibility);
-    return ()=>{
-      cancel();
-      document.removeEventListener("visibilitychange",onVisibility);
-    };
-  },[aircraft,aircraftEligible,enabled,sleigh]);
-
-  useEffect(()=>{
-    if(!enabled||aircraft||!sleigh)return;
-    const el=canvas.current;
-    const ctx=el?.getContext("2d");
-    if(!el||!ctx)return;
-    const layout=el.closest(".display");
-    const lane=el.parentElement;
-    const header=layout?.querySelector(".burn-shift > header");
-    const place=()=>{
-      if(lane&&header)el.style.setProperty("--santa-mobile-top",Math.max(0,header.getBoundingClientRect().bottom-lane.getBoundingClientRect().top-el.offsetHeight*.32)+"px");
-    };
-    const resize=typeof ResizeObserver!=="undefined"&&header?new ResizeObserver(place):null;
-    if(header)resize?.observe(header);
-    resize?.observe(el);
-    window.addEventListener("resize",place);
-    place();
-    const started=performance.now();
-    let frame=0, lastDraw=-Infinity;
-    const sign=sleigh.direction==="ltr"?1:-1;
-    const gifts=giftCanvas.current;
-    const giftCtx=gifts?.getContext("2d");
-    const released: {x:number;y:number}[]=[];
-    let settling=true;
-    const drawGifts=(t:number)=>{
-      if(!gifts||!giftCtx||!lane||!settling||t<3.5)return;
-      const bounds=lane.getBoundingClientRect();
-      const w=Math.round(bounds.width), h=Math.round(bounds.height);
-      if(gifts.width!==w||gifts.height!==h){
-        gifts.width=w; gifts.height=h; released.length=0;
-      }
-      giftCtx.clearRect(0,0,w,h);
-      if(t>santaDropSchedule[santaDropSchedule.length-1].at+presentLifetime){settling=false;return;}
-      santaDropSchedule.forEach((spec,i)=>{
-        const age=t-spec.at;
-        if(age<0||age>=presentLifetime)return;
-        if(!released[i]){
-          const sleighRect=el.getBoundingClientRect(), k=sleighRect.width/el.width;
-          const sackX=sign===1?33:443;
-          released[i]={x:sleighRect.left-bounds.left+sackX*k,y:sleighRect.top-bounds.top+46*k};
-        }
-        const {x,y}=released[i];
-        paintFallingPresent(giftCtx,spec,age,x,y,sign,w<700?1.05:1.29);
-      });
-    };
-    const stop=()=>setSleigh(null);
-    const hide=()=>{if(document.hidden)stop();};
-    const draw=(now:number)=>{
-      if(now-started>=passDuration||document.hidden)return stop();
-      if(now-lastDraw>=1000/30-1){
-        lastDraw=now;
-        ctx.clearRect(0,0,el.width,el.height);
-        const t=(now-started)/1000;
-        drawSleighTeam(ctx,sign===1?8:468,61,1,sign,t);
-        drawGifts(t);
-      }
-      frame=requestAnimationFrame(draw);
-    };
-    frame=requestAnimationFrame(draw);
-    const deadline=window.setTimeout(stop,passDuration+100);
-    document.addEventListener("visibilitychange",hide);
-    return ()=>{
-      resize?.disconnect();
-      window.removeEventListener("resize",place);
-      cancelAnimationFrame(frame);
-      window.clearTimeout(deadline);
-      document.removeEventListener("visibilitychange",hide);
-    };
-  },[aircraft,enabled,sleigh]);
-
-  if(!enabled||aircraft||!sleigh)return null;
-  // Sit above weather and its scrim but below the actual instruments.
-  // The aircraft remains in the sky layer and keeps its original behavior.
-  const display=document.querySelector(".display");
-  if(!display)return null;
-  return createPortal(<i className="santa-flight-layer" aria-hidden="true">
-    <canvas ref={giftCanvas} className="santa-gift-layer" />
-    <canvas ref={canvas} width={476} height={130}
-      className="santa-flight" data-direction={sleigh.direction} style={{top:sleigh.top+"%",animationDuration:passDuration+"ms"}} />
-  </i>, display);
+export function drawSanta(c:CanvasRenderingContext2D,w:number,h:number,t:number,dir:1|-1,stage?:HolidayStage) {
+  const seconds=santaPassDurationMs/1000;
+  if(t<0 || t>=seconds) return;
+  const rows=stage?.stacked;
+  // The team extends about 75 units above and 62 below the harness.
+  // Centre its silhouette in the gap between the local date and Zulu digits.
+  const between=rows && rows.zuluTop>rows.dateBottom && rows.zuluTop<=h;
+  const slot=between ? rows.zuluTop-rows.dateBottom : Infinity;
+  const span=Math.min(w*(w<700?.59:.335),h*1.54,476*(slot+6)/137);
+  const scale=span/476;
+  const path=(age:number)=>(w+span)*(age/seconds)-span+8*scale;
+  const altitude=between
+    ? (age:number)=>(rows.dateBottom+rows.zuluTop)/2+(7+3*Math.sin(age*1.15))*scale
+    : (age:number)=>Math.max(scale*78,h*(w<1.6*h?.372:.218))+Math.sin(age*1.15)*h*.018;
+  const start=dir===1?path(t):w-path(t);
+  c.save();
+  c.shadowColor="rgba(7,19,42,.62)";c.shadowBlur=3*scale;c.shadowOffsetY=scale;
+  drawSleighTeam(c,start,altitude(t),scale,dir,t);
+  c.restore();
+  // Compute release locations from the original time, even after resizing or skipped frames.
+  for (const spec of santaDropSchedule) {
+    const age=t-spec.at;
+    if (age<0 || age>=presentLifetime) continue;
+    const sack=santaSackAnchor(spec.at,dir);
+    const from=path(spec.at);
+    const x=(dir===1?from:w-from)+(sack.x-(dir===1?8:468))*scale;
+    const y=altitude(spec.at)+(sack.y-61)*scale;
+    const fall=Math.min((h-y-4)/213, w/790);
+    if(fall<=0) continue;
+    c.save();c.translate(x,y);c.scale(fall,fall);
+    paintFallingPresent(c,spec,age,0,0,dir,Math.min(1.42,Math.max(1,w/(1400*fall))));
+    c.restore();
+  }
 }

@@ -18,8 +18,8 @@ export function stPatrickWaitMs({ aircraftEligible, afterAircraft, continuing, c
   aircraftEligible: boolean; afterAircraft: boolean; continuing: boolean; cadence: number;
 }) {
   if (afterAircraft) return 950;
-  if (continuing) return Math.max(0, cadence - stPatrickPassDurationMs);
-  return aircraftEligible ? 32_000 : 8_000;
+  if (aircraftEligible) return 32_000;
+  return continuing ? Math.max(0, cadence - stPatrickPassDurationMs) : 8_000;
 }
 export function stPatrickPose(t: number) {
   // Same source frames and timing as the approved preview; 50 FPS coin-toss loop.

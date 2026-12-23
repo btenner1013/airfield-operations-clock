@@ -23,6 +23,7 @@ import "./clock-rvr.css";
 import { readWindShearAtis, advanceWindShear, presentWindShear } from "./windShear";
 import type { CloudCoverage, Forecast, SolarDay, Theme, Weather, WeatherFetchResult } from "./weatherTypes";
 import { sceneFor, sceneForEffects, type SolarPhase } from "./wallpaper";
+import HolidayDisplay from "./HolidayDisplay";
 import { flybyPolicy } from "./flyby";
 import { applyNwsPrecipitation, describePrecipitationSource, parseNwsHourlyPrecipitation } from "./nwsPrecipitation";
 import { isLastKnownWind, parseStandardWind, resolveCurrentWind, type CurrentWindRecord } from "./currentWind";
@@ -34,15 +35,7 @@ import WeatherIcon, { WindDetailLabel, WindSymbol, squallPrecipitationCodes } fr
 import FutureWxCard from "./FutureWxCard";
 import { futureWxTaf, futureWxTimeline } from "./tafHandoff";
 import { readHourlyTemperatures, eventTemperatureF } from "./forecastTemperature";
-import SantaFlyby from "./SantaFlyby";
-import ValentineFlyby from "./ValentineFlyby";
-import StPatrickFlyby from "./StPatrickFlyby";
-import { stPatrickInSeason, stPatrickCadenceMs } from "./stPatrickSeason";
-import { valentineInSeason } from "./valentineSeason";
-import NewYearFireworks from "./NewYearFireworks";
-import { newYearFireworksMode, celebrationYear, fireworksEncoreEnabled } from "./newYearFireworks";
 import RunwaySceneLights from "./RunwaySceneLights";
-import { santaInSeason } from "./santaSeason";
 import { buildFutureWxEvents, futureWxTime } from "./futureWxEvents";
 import SolarLunarInstrument from "./SolarLunarInstrument";
 import BirdWatchGlyph from "./BirdWatchGlyph";
@@ -758,6 +751,30 @@ export default function Home() {
     }, delayMs);
     return () => window.clearTimeout(timerId);
   }, [activeFlyby, debugFlybyEnabled, flybyPaused, triggerSpawn, flybySlot]);
+  useEffect(() => {
+    if (!activeFlyby) return;
+    const screen = mainRef.current;
+    const layer = screen?.querySelector<HTMLElement>(".air-traffic");
+    const sky = layer?.parentElement;
+    const diagram = screen?.querySelector(".runway-placement");
+    const image = layer?.querySelector(".c17-photo-container");
+    if (!layer || !sky || !diagram || !image) return;
+    const position = () => {
+      // In the stacked phone layout the runway occupies the normal flight
+      // path. Move the track below it without touching the launch or speed.
+      const stacked = getComputedStyle(diagram).position === "relative";
+      const width = image.getBoundingClientRect().width;
+      const edge = diagram.getBoundingClientRect().bottom - sky.getBoundingClientRect().top;
+      // The source photos have about 18% of their width in clear space
+      // above the fuselage. The existing altitude varies by 9–16%.
+      layer.style.top = stacked ? (edge - width * .24) + "px" : "";
+      layer.style.height = stacked ? width * .85 + "px" : "";
+    };
+    const observer = new ResizeObserver(position);
+    for (const node of [diagram, image, sky]) observer.observe(node);
+    position();
+    return () => observer.disconnect();
+  }, [activeFlyby]);
   const moonInfo = useMemo(() => resolveMoonPreview(getMoonPhase(now), debugMoon), [now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), debugMoon]);
 
   const applyWeatherDemo=(demo:WeatherDemo)=>{
@@ -779,10 +796,13 @@ export default function Home() {
     data-winddir={effWindDir??"VRB"} data-wind={effWindSpd} data-nx={atmosphere.windX.toFixed(2)} data-ny={atmosphere.windY.toFixed(2)}>
     <div className="sky" aria-hidden="true">{solarReady&&<div className="solar-wallpaper-stack">{solarLayers.map((layer,index)=><i key={layer.src} className="solar-wallpaper-plate" data-scene={layer.scene} data-weight={layer.weight.toFixed(5)} style={{backgroundImage:`url(${layer.src})`,opacity:solarAlphas[index]}}/>)}</div>}<i className="sky-base" style={{backgroundImage:`url(${imageBase}/assets/backgrounds/${aScene}.png)`,opacity:active==="a"?1:0}}/><i className="sky-base" style={{backgroundImage:`url(${imageBase}/assets/backgrounds/${bScene}.png)`,opacity:active==="b"?1:0}}/><i className="cloud-field"><i className="cloud-layer cl-high"/><i className="cloud-layer cl-mid"/><i className="cloud-layer cl-low"/></i><RunwaySceneLights poleScene={poleScene} nightActive={phase==="night"} night={continuousSolar?lighting.night:phase==="night"?1:0}
       category={observedLightingWeather?flightCat.cat:"UNAVAILABLE"} observedWeather={lightingPhenomena}
-      foggy={lightingFog} wet={lightingWet} snow={lightingSnow} vis={observedLightingWeather?effVisibility:null} intensity={fx.intensity}/><PrecipCanvas solarLayers={solarReady?solarLayers:undefined} solarFilter={solarReady?solarFilter:undefined} nightStrength={continuousSolar?lighting.night:undefined} warmStrength={continuousSolar?lighting.warm:undefined} phase={phase} spec={fxSpec} atmosphere={atmosphere} backgroundSrc={`${imageBase}/assets/backgrounds/${activeWallpaper}.png`} paused={false} night={phase==="night"}/><i className="obscuration-field"><b/><b/><b/></i>{activeFlyby && !flybyPaused && debugFlybyEnabled !== false && (<i className="air-traffic"><span className={`flyby flyby-${activeFlyby.direction}`} key={activeFlyby.id} style={{top:`${activeFlyby.top}%`,animationDuration:`${activeFlyby.duration}s`}}><span className="c17-photo-container"><img src={`${imageBase}/assets/c17-source-${activeFlyby.direction}.png`} alt="C-17 Globemaster III" className="c17-photo-img" /><span className="c17-photo-lights"><i className="beacon-tail-red"/><i className="beacon-belly-red"/><i className="nav-port-red"/><i className="nav-starboard-green"/><i className="strobe-wing-white port"/><i className="strobe-wing-white starboard"/></span></span></span></i>)}<SantaFlyby aircraft={activeFlyby} aircraftEligible={debugFlybyEnabled===true||(debugFlybyEnabled!==false&&flybyAllowed)} enabled={debugFlybyEnabled!==false&&!flybyPaused&&clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null)&&santaInSeason(now.getTime())}/><ValentineFlyby aircraft={activeFlyby} aircraftEligible={debugFlybyEnabled===true||(debugFlybyEnabled!==false&&flybyAllowed)} enabled={debugFlybyEnabled!==false&&!reduced&&clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null)&&valentineInSeason(now.getTime())} imageBase={imageBase} night={phase==="night"}/><StPatrickFlyby aircraft={activeFlyby} aircraftEligible={debugFlybyEnabled===true||(debugFlybyEnabled!==false&&flybyAllowed)} enabled={debugFlybyEnabled!==false&&!reduced&&clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null)&&stPatrickInSeason(now.getTime())} cadence={stPatrickCadenceMs(now.getTime())} imageBase={imageBase} night={phase==="night"}/><i className="lightning-layer"><i className="lightning-glow"/><i className="lightning-horizon-glow"/><i className="lightning-bolt-overlay" style={{backgroundImage:`url(${imageBase}/lightning-bolt-isolated.png)`}}/></i><i className="pavement-reflection"/></div>
+      foggy={lightingFog} wet={lightingWet} snow={lightingSnow} vis={observedLightingWeather?effVisibility:null} intensity={fx.intensity}/><PrecipCanvas solarLayers={solarReady?solarLayers:undefined} solarFilter={solarReady?solarFilter:undefined} nightStrength={continuousSolar?lighting.night:undefined} warmStrength={continuousSolar?lighting.warm:undefined} phase={phase} spec={fxSpec} atmosphere={atmosphere} backgroundSrc={`${imageBase}/assets/backgrounds/${activeWallpaper}.png`} paused={false} night={phase==="night"}/><i className="obscuration-field"><b/><b/><b/></i>{activeFlyby && !flybyPaused && debugFlybyEnabled !== false && (<i className="air-traffic"><span className={`flyby flyby-${activeFlyby.direction}`} key={activeFlyby.id} style={{top:`${activeFlyby.top}%`,animationDuration:`${activeFlyby.duration}s`}}><span className="c17-photo-container"><img src={`${imageBase}/assets/c17-source-${activeFlyby.direction}.png`} alt="C-17 Globemaster III" className="c17-photo-img" /><span className="c17-photo-lights"><i className="beacon-tail-red"/><i className="beacon-belly-red"/><i className="nav-port-red"/><i className="nav-starboard-green"/><i className="strobe-wing-white port"/><i className="strobe-wing-white starboard"/></span></span></span></i>)}<i className="lightning-layer"><i className="lightning-glow"/><i className="lightning-horizon-glow"/><i className="lightning-bolt-overlay" style={{backgroundImage:`url(${imageBase}/lightning-bolt-isolated.png)`}}/></i><i className="pavement-reflection"/></div>
     <SceneryWindsock wind={weather.currentWind} nowMs={now.getTime()} reduced={reduced} />
     <div className="shade"/>
-    <NewYearFireworks mode={newYearFireworksMode(now.getTime(),clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null),reduced,fireworksEncoreEnabled)} year={celebrationYear(now.getTime(),fireworksEncoreEnabled)} night={phase==="night"}/>
+    <HolidayDisplay now={now.getTime()} imageBase={imageBase} night={phase==="night"}
+      enabled={!reduced&&clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null)}
+      aircraft={activeFlyby} allowPasses={debugFlybyEnabled!==false}
+      aircraftEligible={!flybyPaused&&(debugFlybyEnabled===true||(debugFlybyEnabled!==false&&flybyAllowed))} />
     <div className="burn-shift">
       <header><div className="brand"><img className="brand-logo" src={`${imageBase}/assets/patch-155.png`} alt="155 Patch" /><div><strong>164AW Airfield Management</strong><small>KMEM - FREDERICK W. SMITH INTERNATIONAL - MEMPHIS, TN</small></div></div><RunwayPlacement snapshot={weather.runwayOperations} nowMs={now.getTime()} /></header>
       <section className="clocks" aria-label="Local and Zulu clocks">

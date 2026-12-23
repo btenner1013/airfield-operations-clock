@@ -61,10 +61,13 @@ test('approved two-jet formation has separated continuous turns and a later clea
 });
 test('seasonal animation is independent of weather pauses and does not modify C-17 or Santa eligibility', () => {
   const source=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
-  const valentine=source.match(/<ValentineFlyby[^>]+\/>/)?.[0]??'';
-  assert.ok(valentine.includes('valentineInSeason(now.getTime())'));
-  assert.ok(valentine.includes('!reduced'));
-  assert.ok(!valentine.includes('flybyPaused'));
-  assert.ok(valentine.includes('aircraft={activeFlyby}'));
-  assert.ok(source.includes('!flybyPaused&&clock.source!=="SYSTEM CLOCK"'));
+  const display=source.match(/<HolidayDisplay[\s\S]*?\/>/)?.[0]??'';
+  const enabled=display.match(/enabled=\{([^}]+)\}/)?.[1]??'';
+  assert.ok(enabled.includes('!reduced') && enabled.includes('clock.source!=="SYSTEM CLOCK"'));
+  assert.ok(enabled.includes('clock.estimatedOffsetMs!==null'));
+  assert.ok(!/flybyPaused|flybyAllowed/.test(enabled));
+  assert.ok(display.includes('aircraft={activeFlyby}'));
+  const controller=readFileSync(new URL('../app/HolidayDisplay.tsx',import.meta.url),'utf8');
+  assert.match(controller,/valentine: \{[\s\S]*?drawValentine\(/);
+  assert.match(controller,/santa: \{[\s\S]*?drawSanta\(/);
 });

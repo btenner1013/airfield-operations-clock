@@ -10,7 +10,8 @@ test('Santa repeats annually from Dec 1 00:00 until Dec 31 23:59 in Memphis',()=
     assert.equal(active('-12-01T06:00:00.000Z'),true);
     assert.equal(active('-12-15T18:00:00.000Z'),true);
     assert.equal(active('-01-01T05:58:59.999Z',year+1),true);
-    assert.equal(active('-01-01T05:59:00.000Z',year+1),false);
+    assert.equal(active('-01-01T05:59:00.000Z',year+1),true);
+    assert.equal(active('-01-01T05:59:59.999Z',year+1),true);
     assert.equal(active('-01-01T06:00:00.000Z',year+1),false);
   }
   assert.equal(santaInSeason(NaN),false);
