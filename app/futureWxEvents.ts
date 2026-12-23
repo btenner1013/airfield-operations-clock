@@ -8,6 +8,9 @@ type RestrictiveCategory = "MVFR"|"IFR"|"LIFR";
 type ForecastMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCategory|"VFR"|"UNAVAILABLE" };
 export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; temporary?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; shearLabel?:string; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; quietSummary?:boolean; stampNote?:string; } & {until:number};
 const hour=3600000;
+const thunder=(code:string)=>/^(?:[+-]|VC)?TS/.test(code);
+const simpleRainChance=(row:FutureWxEvent)=>row.probability!==undefined&&!row.windLabel&&
+  row.codes.some(code=>/^[+-]?(?:RA|SHRA)$/.test(code))&&row.codes.every(code=>/^[+-]?(?:RA|SHRA)$|^BR$/.test(code));
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
 const visMatch=(raw:string)=>raw.match(/(?:^|\s)([PM]?)(?:(\d+)\s+)?(\d+)(?:\/(\d+))?SM(?=\s|[=.,;]|$)/);
@@ -156,6 +159,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   const boardTop=boardForecastSelection(boardAlerts,now);
   const tempoParents=new Map<string,string>();
   const gustEscalations=new Set<string>(), replaceableRecaps=new Set<string>();
+  const repeatedGustPreviews=new Set<string>();
   const fogCode=(c:string)=>/^(?:VC|MI|PR|BC|FZ)?FG$|^BR$/.test(c);
   for(const t of timeline.overlays) {
     if(!t.weather.temporary||t.weather.probability!==null||Date.parse(t.toIso)<=now||Date.parse(t.fromIso)>=horizon)continue;
@@ -196,7 +200,6 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     const observedOngoing=observed.available&&sameCodes(observed.codes,codes)&&prevailing
       .filter(x=>Date.parse(x.toIso)>now&&Date.parse(x.fromIso)<start).every(x=>sameCodes(x.weather.codes,codes));
     const active=start<=now;
-    const thunder=(code:string)=>/^(?:[+-]|VC)?TS/.test(code);
     // A new prevailing group can end a storm, not just change its wind.
     // Don't announce an end if a TEMPO/PROB storm still spans this boundary.
     const stormEnds=!active&&!overlay&&!!prior?.codes.some(thunder)&&!codes.some(thunder)&&
@@ -271,6 +274,9 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     if(!label)continue;
     const tone:FutureWxTone=overlay?"amber":high?"red":category==="LIFR"?"magenta":recovery?"green":sigWeather?"blue":category==="IFR"?"red":category==="MVFR"?"blue":displayWindChange||windContinuation?"amber":"neutral";
     if(gustEscalates)gustEscalations.add(p.id);
+    if(upcomingWindPreview&&windTitle==="GUSTY WINDS"&&!windIncrease&&!codes.length&&!lowShear&&
+       !categoryChange&&!ceilingDrop&&!visDrop&&!stormEnds&&!boardMatch&&!recoveryCategory&&
+       (wind?.gustKt??0)<=(priorWind?.gustKt??0))repeatedGustPreviews.add(p.id);
     if(active&&!overlay&&currentBelowVfr&&sigWeather&&rank[category]>=1&&!moreRestrictiveThanObserved&&
        !windTitle&&!lowShear&&!boardMatch&&!codes.some(severe))replaceableRecaps.add(p.id);
     const detail:string[]=[];
@@ -306,11 +312,9 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   for(const child of [...rows]) {
     if(child.probability===undefined)continue;
     const thunderChance=child.codes.some(code=>/^[+-]?TS/.test(code));
-    const simpleRainChance=child.codes.some(code=>/^[+-]?(?:RA|SHRA)$/.test(code))&&
-      child.codes.every(code=>/^[+-]?(?:RA|SHRA)$|^BR$/.test(code))&&!child.windLabel;
     const parent=rows.find(row=>!row.conditional&&row.until>=child.until&&(
       thunderChance&&(row.start<child.start||!!row.shearLabel&&row.start===child.start)&&(row.codes.includes("VCTS")||row.shearLabel)||
-      simpleRainChance&&row.start===child.start&&gustEscalations.has(row.id)
+      simpleRainChance(child)&&row.start===child.start&&gustEscalations.has(row.id)
     ));
     if(!parent)continue;
     (parent.chances??=[]).push(child);
@@ -372,6 +376,26 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
     if(!gustEscalations.has(row.id)||chosen.includes(row))continue;
     const recap=chosen.findIndex(r=>replaceableRecaps.has(r.id)&&!mustKeep.includes(r)&&!r.boardTop&&!r.tempo?.length&&!r.chances?.length);
     if(recap>=0)chosen[recap]=row;
+  }
+  // Make room for the next storm by grouping showers or dropping a
+  // repeated gust preview. Never move a later storm ahead of a VFR return.
+  const storm=rows.find(r=>r.codes.some(thunder)||r.chances?.some(c=>c.codes.some(thunder)));
+  if(storm&&!chosen.includes(storm)&&(!nextVfr||storm.start<nextVfr.start)){
+    for(const [index,row] of chosen.entries()){
+      if(mustKeep.includes(row)||row.tempo?.length||row.chances?.length)continue;
+      if(simpleRainChance(row)){
+        // Keep the chance's own restrictions under matching rain or an
+        // exactly coincident wind forecast. Never cross an FM boundary.
+        const parent=chosen.find(p=>!p.conditional&&!p.tempo?.length&&!p.chances?.length&&
+          p.start<=row.start&&p.until>=row.until&&(sameCodes(p.codes,row.codes)||
+            !p.codes.length&&p.windSignificant&&p.start===row.start&&p.until===row.until));
+        if(!parent)continue;
+        parent.chances=[row];
+        parent.boardTop ||= row.boardTop;
+      }else if(!repeatedGustPreviews.has(row.id)||row.start!==storm.start||row.until!==storm.until)continue;
+      chosen[index]=storm;
+      break;
+    }
   }
   chosen.push(...windContinuations.sort(byStart).slice(0,3-chosen.length));
   // The end of an active TEMPO can preview prevailing VFR, without an observed

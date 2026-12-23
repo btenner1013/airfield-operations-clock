@@ -693,3 +693,83 @@ test('forecast recovery artwork distinguishes scattered and broken and does not 
   const rainy=rows.find(row=>row.codes.includes('-SHRA'));
   assert.equal(rainy?.theme,'rain');
 });
+
+// 08:56Z publication, 23 Dec 2026. The 08:54Z observation was MVFR with no precipitation.
+const dec23Taf='TAF KMEM 230522Z 2306/2412 16014G23KT P6SM -SHRA SCT008 OVC014 WS020/18040KT '+
+  'PROB30 2308/2311 4SM -SHRA OVC008 FM231400 20014G22KT P6SM SCT008 OVC012 '+
+  'PROB30 2314/2318 5SM -TSRA BKN008CB FM231800 23017G26KT P6SM SCT025 '+
+  'FM232200 27019G27KT P6SM BKN025 FM240600 30017G27KT P6SM SCT025';
+function dec23Rows(utc,raw=dec23Taf){
+  const n=now('2026-12-23T'+utc+'Z');
+  const obs={available:true,category:'MVFR',codes:[],wind:parseForecastWindToken('19008G20KT')};
+  const alerts=[{code:'LLWS',sources:['TAF'],severity:'forecast',tafGroupType:'PREVAILING',
+    tafStartIso:'2026-12-23T06:00:00Z',tafEndIso:'2026-12-23T14:00:00Z'}];
+  return buildFutureWxEvents(parseStructuredTaf(raw,new Date(n)),n,obs,alerts,'America/Chicago').rows;
+}
+
+test('Dec 23 03:04L keeps shear, the PROB30 storm and noon VFR with separate shower restrictions',()=>{
+  const rows=dec23Rows('09:04');
+  assert.deepEqual(rows.map(r=>r.stamp),['00:00L–08:00L','08:00L–12:00L','12:00L']);
+  const [shear,storm,recovery]=rows;
+  assert.equal(shear.shearLabel,'180 @ 40 kts at 2,000 ft AGL');
+  assert.equal(shear.windLabel,'160 @ 14 G23 kts');
+  assert.deepEqual(shear.chances.map(c=>[c.stamp,c.codes,c.detail]),[
+    ['02:00L–05:00L',['-SHRA'],'PROB30 · IFR · CIG 800 FT · VIS 4 SM']]);
+  assert.equal(storm.label,'PSBL TSTMS WITH LIGHT RAIN');
+  assert.equal(storm.probability,30);
+  assert.equal(storm.detail,'PROB30 · IFR · CIG 800 FT · VIS 5 SM');
+  assert.equal(storm.windLabel,'');
+  assert.equal(recovery.label,'VFR RETURNS + GUSTY WINDS');
+  assert.equal(recovery.windLabel,'230 @ 17 G26 kts');
+});
+
+test('Dec 23 storm stays visible after the shower chance ends, then expires exactly at noon',()=>{
+  for(const time of ['11:00','13:59','14:00','17:59','18:00']){
+    const rows=dec23Rows(time);
+    assert.ok(rows.length<=3);
+    assert.equal(rows.filter(r=>r.codes.includes('-TSRA')).length,time<'18:00'?1:0,time);
+    assert.ok(!rows.some(r=>r.chances?.length));
+    if(time<'14:00'){
+      assert.ok(rows[0].shearLabel);
+      assert.equal(rows[1].stamp,'08:00L–12:00L');
+      assert.equal(rows[2].recoveryCategory,'VFR');
+    }else assert.ok(!rows.some(r=>r.shearLabel));
+  }
+});
+
+test('ordinary shower windows retain their tiles without a competing storm, and stronger gusts stay protected',()=>{
+  const noStorm=dec23Taf.replace('PROB30 2314/2318 5SM -TSRA BKN008CB ','');
+  assert.deepEqual(dec23Rows('09:04',noStorm).map(r=>r.stamp),['00:00L–08:00L','02:00L–05:00L','12:00L']);
+  assert.equal(dec23Rows('11:00',noStorm)[1].windLabel,'200 @ 14 G22 kts');
+  assert.equal(dec23Rows('11:00',dec23Taf.replace('G22KT','G35KT'))[1].windLabel,'200 @ 14 G35 kts');
+});
+
+test('storm priority never moves a shower chance across an FM boundary or pulls a later storm ahead of recovery',()=>{
+  const laterStorm=dec23Taf.replace('PROB30 2314/2318 5SM -TSRA BKN008CB ','')
+    .replace('FM232200','PROB30 2319/2321 5SM -TSRA BKN008CB FM232200');
+  for(const raw of [dec23Taf.replace('2308/2311','2308/2315'),laterStorm]){
+    const rows=dec23Rows('09:04',raw);
+    assert.equal(rows.length,3);
+    assert.equal(rows[0].chances,undefined);
+    assert.deepEqual(rows[1].codes,['-SHRA']);
+    assert.equal(rows[1].probability,30);
+    assert.equal(rows[2].recoveryCategory,'VFR');
+  }
+});
+
+test('Dec 23 1139Z update pairs the shower chance with its exact gust window to show the later storm',()=>{
+  const n=now('2026-12-23T12:09Z');
+  const raw='TAF KMEM 231139Z 2312/2418 18012G20KT P6SM SCT008 OVC015 PROB30 2312/2315 5SM -SHRA BKN008 '+
+    'FM231500 22015G23KT P6SM -SHRA SCT010 OVC015 PROB30 2316/2319 5SM -TSRA BKN010CB '+
+    'FM231900 24017G26KT P6SM BKN025 FM232200 27019G27KT P6SM BKN035 TEMPO 2400/2404 BKN025 FM240600 29012KT P6SM SCT025';
+  const obs={available:true,category:'VFR',codes:[],wind:parseForecastWindToken('18014KT')};
+  const alerts=[{code:'-SHRA',sources:['TAF'],severity:'forecast_info',tafGroupType:'PROB30',
+    tafStartIso:'2026-12-23T12:00:00Z',tafEndIso:'2026-12-23T15:00:00Z'}];
+  const rows=buildFutureWxEvents(parseStructuredTaf(raw,new Date(n)),n,obs,alerts,'America/Chicago').rows;
+  assert.deepEqual(rows.map(r=>r.stamp),['06:00L–09:00L','09:00L','10:00L–13:00L']);
+  assert.equal(rows[0].boardTop,true);
+  assert.equal(rows[0].chances[0].detail,'PROB30 · IFR · CIG 800 FT · VIS 5 SM');
+  assert.equal(rows[1].windLabel,'220 @ 15 G23 kts');
+  assert.deepEqual(rows[2].codes,['-TSRA']);
+  assert.equal(rows[2].detail,'PROB30 · MVFR · CIG 1,000 FT · VIS 5 SM');
+});
