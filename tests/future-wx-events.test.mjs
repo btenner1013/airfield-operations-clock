@@ -741,7 +741,9 @@ test('ordinary shower windows retain their tiles without a competing storm, and 
   const noStorm=dec23Taf.replace('PROB30 2314/2318 5SM -TSRA BKN008CB ','');
   assert.deepEqual(dec23Rows('09:04',noStorm).map(r=>r.stamp),['00:00L–08:00L','02:00L–05:00L','12:00L']);
   assert.equal(dec23Rows('11:00',noStorm)[1].windLabel,'200 @ 14 G22 kts');
-  assert.equal(dec23Rows('11:00',dec23Taf.replace('G22KT','G35KT'))[1].windLabel,'200 @ 14 G35 kts');
+  const stronger=dec23Rows('11:00',dec23Taf.replace('G22KT','G35KT'))[1];
+  assert.equal(stronger.windLabel,'200 @ 14 G35 kts');
+  assert.deepEqual(stronger.chances[0].codes,['-TSRA']);
 });
 
 test('storm priority never moves a shower chance across an FM boundary or pulls a later storm ahead of recovery',()=>{
@@ -772,4 +774,16 @@ test('Dec 23 1139Z update pairs the shower chance with its exact gust window to 
   assert.equal(rows[1].windLabel,'220 @ 15 G23 kts');
   assert.deepEqual(rows[2].codes,['-TSRA']);
   assert.equal(rows[2].detail,'PROB30 · MVFR · CIG 1,000 FT · VIS 5 SM');
+
+  // A new observation can remove the 06–09 gust preview and reserve the last
+  // tile for recovery. Keep the conditional storm with its own 09–13 parent.
+  for(const wind of [parseForecastWindToken('18012G20KT'),null]){
+    const changed={...obs,category:'MVFR',wind};
+    const after=buildFutureWxEvents(parseStructuredTaf(raw,new Date(n)),n,changed,alerts,'America/Chicago').rows;
+    assert.deepEqual(after.map(r=>r.stamp),['06:00L–09:00L','09:00L','16:00L']);
+    assert.equal(after[0].probability,30);
+    assert.equal(after[1].windLabel,'220 @ 15 G23 kts');
+    assert.deepEqual(after[1].chances.map(c=>[c.stamp,c.codes,c.probability]),[['10:00L–13:00L',['-TSRA'],30]]);
+    assert.equal(after[2].recoveryCategory,'VFR');
+  }
 });

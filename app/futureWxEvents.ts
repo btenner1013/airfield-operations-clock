@@ -9,8 +9,13 @@ type ForecastMetric = { kind:"VIS"|"CIG"; text:string; category:RestrictiveCateg
 export type FutureWxEvent = { id:string; start:number; stamp:string; label:string; detail:string; tone:FutureWxTone; codes:string[]; theme:Theme; windIcon:boolean; conditional?:boolean; temporary?:boolean; boardTop?:boolean; windLabel?:string; windSignificant?:boolean; shearLabel?:string; metrics?:ForecastMetric[]; tempo?:FutureWxEvent[]; chances?:FutureWxEvent[]; probability?:number; recoveryCategory?:Exclude<ReturnType<typeof quality>,"UNAVAILABLE">; quietSummary?:boolean; stampNote?:string; } & {until:number};
 const hour=3600000;
 const thunder=(code:string)=>/^(?:[+-]|VC)?TS/.test(code);
-const simpleRainChance=(row:FutureWxEvent)=>row.probability!==undefined&&!row.windLabel&&
-  row.codes.some(code=>/^[+-]?(?:RA|SHRA)$/.test(code))&&row.codes.every(code=>/^[+-]?(?:RA|SHRA)$|^BR$/.test(code));
+const simpleRain=(codes:string[])=>codes.some(code=>/^[+-]?(?:RA|SHRA)$/.test(code))&&
+  codes.every(code=>/^[+-]?(?:RA|SHRA)$|^BR$/.test(code));
+const simpleRainChance=(row:FutureWxEvent)=>row.probability!==undefined&&!row.windLabel&&simpleRain(row.codes);
+function addChance(parent:FutureWxEvent,child:FutureWxEvent){
+  (parent.chances??=[]).push(child);
+  parent.boardTop ||= child.boardTop;
+}
 const severe=(c:string)=>/^(?:[+-]|VC)?(?:TS|FC|SQ|FZ(?:RA|DZ|UP)|DS|SS|VA)|(?:GR|GS)/.test(c);
 const lesser=(c:string)=>/^(?:BR|HZ|DU|SA|PY|PO|DRDU|DRSA)$/.test(c);
 const visMatch=(raw:string)=>raw.match(/(?:^|\s)([PM]?)(?:(\d+)\s+)?(\d+)(?:\/(\d+))?SM(?=\s|[=.,;]|$)/);
@@ -317,8 +322,7 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
       simpleRainChance(child)&&row.start===child.start&&gustEscalations.has(row.id)
     ));
     if(!parent)continue;
-    (parent.chances??=[]).push(child);
-    parent.boardTop ||= child.boardTop;
+    addChance(parent,child);
     rows.splice(rows.indexOf(child),1);
   }
   // Keep a confirmed recovery on the timeline until something actually changes.
@@ -381,20 +385,26 @@ export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observe
   // repeated gust preview. Never move a later storm ahead of a VFR return.
   const storm=rows.find(r=>r.codes.some(thunder)||r.chances?.some(c=>c.codes.some(thunder)));
   if(storm&&!chosen.includes(storm)&&(!nextVfr||storm.start<nextVfr.start)){
+    const canHost=(p:FutureWxEvent,child:FutureWxEvent)=>!p.conditional&&!p.tempo?.length&&!p.chances?.length&&
+      p.start<=child.start&&p.until>=child.until;
     for(const [index,row] of chosen.entries()){
       if(mustKeep.includes(row)||row.tempo?.length||row.chances?.length)continue;
       if(simpleRainChance(row)){
         // Keep the chance's own restrictions under matching rain or an
         // exactly coincident wind forecast. Never cross an FM boundary.
-        const parent=chosen.find(p=>!p.conditional&&!p.tempo?.length&&!p.chances?.length&&
-          p.start<=row.start&&p.until>=row.until&&(sameCodes(p.codes,row.codes)||
+        const parent=chosen.find(p=>canHost(p,row)&&(sameCodes(p.codes,row.codes)||
             !p.codes.length&&p.windSignificant&&p.start===row.start&&p.until===row.until));
         if(!parent)continue;
-        parent.chances=[row];
-        parent.boardTop ||= row.boardTop;
+        addChance(parent,row);
       }else if(!repeatedGustPreviews.has(row.id)||row.start!==storm.start||row.until!==storm.until)continue;
       chosen[index]=storm;
       break;
+    }
+    // If every tile still matters, show the probability within its own
+    // rain or wind period, preserving any strengthening surface wind.
+    if(!chosen.includes(storm)&&storm.probability!==undefined){
+      const parent=chosen.find(p=>canHost(p,storm)&&(simpleRain(p.codes)||!p.codes.length&&p.windSignificant));
+      if(parent)addChance(parent,storm);
     }
   }
   chosen.push(...windContinuations.sort(byStart).slice(0,3-chosen.length));
