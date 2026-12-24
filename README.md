@@ -6,10 +6,25 @@ A full-screen, 24-hour local/Zulu clock for wall displays, with live Memphis wea
 
 1. Create a GitHub repository and push this folder to its `main` branch.
 2. In **Settings → Pages**, choose **GitHub Actions** as the source.
-3. The included workflow builds and publishes the site. Open the URL shown by the completed Pages deployment.
+3. The included workflow runs the regression suite, builds the site and checks the exported Clock in Chrome before uploading it to Pages. A failed check stops publication.
 4. Use the browser's full-screen or kiosk mode. F11 enters full screen on most Windows browsers.
 
 The project uses no secret API keys and no backend. Local time is formatted in `America/Chicago`, including automatic CST/CDT handling; Zulu is independently formatted in UTC. Both clocks and their dates use one shared instant.
+
+### Future WX release checks
+
+Run `npm test` for the weather and operational tests. After a Pages export,
+run `npm run test:future-wx-browser` with Chrome available. Both checks run
+offline against recorded inputs and synthetic controls. The browser test
+uses `out/` by default and accepts `CLOCK_OUT` and `CHROME_PATH`.
+
+For each incident, add the KMEM TAF and its UTC issue time to
+`tests/fixtures/future-wx-history.json`, then add a focused assertion for the
+reported conditions. The boundary sweep checks each issue independently,
+including the instants immediately around FM, TEMPO, probability and expiration
+boundaries. Keep forecasts and observations separate. Matching weather does
+not end a forecast group. Use `tests/fixtures/observed-wx-history.mjs` for
+observation regressions and keep unrelated feed fields out of fixtures.
 
 ### Display time correction
 

@@ -18,7 +18,8 @@ import {
 } from "../app/weatherRefresh.ts";
 
 import { normalizeRunwayOperations, resolveRunwayOperations } from "../app/runwayOperations.ts";
-import { readOpsWeatherFeeds, restoreOpsWeatherSnapshot, selectOpsWeatherSnapshot } from "../app/opsWeatherFeed.ts";
+import { readOpsWeatherFeeds, restoreOpsWeatherSnapshot, selectOpsWeatherSnapshot, selectOpsWeatherSources } from "../app/opsWeatherFeed.ts";
+import { futureWxTimeline } from "../app/tafHandoff.ts";
 import { WEATHER_REPOSITORY_URL } from "../app/weather-snapshot.js";
 import { currentRvr, readRvrObservations } from "../app/runwayVisualRange.ts";
 
@@ -109,6 +110,106 @@ test("Pages remains available when GitHub is throttled, behind, or missing requi
     assert.deepEqual(snapshot,pages);
     assert.deepEqual(pages,repositoryWeather);
   }
+});
+
+const updatedTaf="TAF AMD KMEM 051259Z 0513/0618 18015G25KT P6SM BKN035";
+const forecastUpdate={...laggingWeather,taf:updatedTaf,wxPrimaryAlert:{code:"GUST",sources:["TAF"]}};
+
+test("a newer TAF and newer observation can arrive on opposite feeds in either order",()=>{
+  for(const [pages,repo] of [[forecastUpdate,repositoryWeather],[repositoryWeather,forecastUpdate]]){
+    const {snapshot,taf}=selectOpsWeatherSources(pages,repo,null,replayNow);
+    assert.equal(snapshot,repositoryWeather);
+    assert.equal(taf.raw,updatedTaf);
+    assert.equal(taf.status,"OK");
+    assert.equal(taf.data.wxPrimaryAlert,forecastUpdate.wxPrimaryAlert);
+    assert.equal(taf.timeline.issueIso,"2026-12-05T12:59:00.000Z");
+  }
+  const rawOnly=selectOpsWeatherSources(null,repositoryWeather,null,replayNow);
+  assert.equal(rawOnly.taf.raw,repositoryWeather.taf);
+  assert.equal(rawOnly.taf.status,"OK");
+});
+
+test("a malformed, future, expired or unvalidated TAF cannot displace a usable report",()=>{
+  for(const taf of [
+    "TAF KMEM 051305Z 0513/0618", "TAF KMEM 051305Z 0513/0618 BAD",
+    "TAF KMEM 051305Z 0513/0618 P6SM SKC TAF KJFK 051305Z NIL",
+    "TAF KMEM 051305Z 0513/0618 P6SM SKC CNL", "TAF KMEM BROKEN NIL",
+    "TAF KMEM 051305Z 0506/0513 16008KT P6SM SKC", "TAF KMEM 051430Z 0515/0618 P6SM SKC",
+    "TAF KJFK 051305Z 0513/0618 P6SM SKC",
+  ]){
+    const repo={...repositoryWeather,taf};
+    const selected=selectOpsWeatherSources(forecastUpdate,repo,null,replayNow);
+    assert.equal(selected.snapshot,repo);
+    assert.equal(selected.taf.data,forecastUpdate,taf);
+  }
+  const invalid={...repositoryWeather,obsFieldSources:null,taf:updatedTaf};
+  assert.equal(selectOpsWeatherSources(laggingWeather,invalid,null,replayNow).taf.data,laggingWeather);
+  assert.equal(selectOpsWeatherSources(invalid,null,null,replayNow).ops,null);
+});
+
+test("corrections and explicit withdrawals outrank equal-time routine issues",()=>{
+  const correction={...forecastUpdate,taf:updatedTaf.replace(" AMD "," COR ")};
+  const sameTime={...repositoryWeather,taf:updatedTaf.replace(" AMD "," ")};
+  for(const [pages,repo] of [[correction,sameTime],[sameTime,correction],[correction,forecastUpdate]]){
+    assert.equal(selectOpsWeatherSources(pages,repo,null,replayNow).taf.data,correction);
+  }
+  for(const raw of ["TAF KMEM 051259Z NIL","TAF AMD KMEM 051259Z 0513/0618 CNL"]){
+    const result=selectOpsWeatherSources(correction,{...sameTime,taf:raw},null,replayNow);
+    assert.equal(result.taf.raw,raw);
+    assert.equal(result.taf.timeline,null);
+    assert.equal(result.priorFutureWxTaf,null);
+  }
+});
+
+test("pending issuance on a cold start keeps the other feed's still-valid window",()=>{
+  const incoming={...repositoryWeather,taf:"TAF KMEM 051305Z 0514/0618 17013KT 3SM -RA BKN009"};
+  const {taf,priorFutureWxTaf}=selectOpsWeatherSources(laggingWeather,incoming,null,replayNow);
+  const product={raw:taf.raw,issueIso:taf.times.issueIso};
+  assert.equal(priorFutureWxTaf.raw,laggingWeather.taf);
+  const before=futureWxTimeline(product,priorFutureWxTaf,replayNow);
+  assert.equal(before.prevailing[0].toIso,"2026-12-05T14:00:00.000Z");
+  assert.equal(before.prevailing[0].weather.ceilingUnlimited,true);
+  const after=futureWxTimeline(product,priorFutureWxTaf,Date.parse("2026-12-05T14:00Z"));
+  assert.equal(after.prevailing[0].weather.ceilingFt,900);
+});
+
+test("cache, stale publications, and last-good TAFs keep their age until a matching live refresh",()=>{
+  const retained={...repositoryWeather,taf:updatedTaf};
+  for(const pages of [null,laggingWeather]){
+    const result=selectOpsWeatherSources(pages,null,retained,replayNow);
+    assert.equal(result.retainedOps,true);
+    assert.equal(result.taf.raw,updatedTaf);
+    assert.equal(result.taf.status,"USED_LAST_GOOD");
+  }
+  const resumed=selectOpsWeatherSources(null,structuredClone(retained),retained,replayNow);
+  assert.equal(resumed.retainedOps,false);
+  assert.equal(resumed.taf.status,"OK");
+  const status=(data,time)=>selectOpsWeatherSources(data,null,null,Date.parse(time)).taf.status;
+  assert.equal(status(retained,"2026-12-05T13:25:59.999Z"),"OK");
+  assert.equal(status(retained,"2026-12-05T13:26Z"),"USED_LAST_GOOD");
+  assert.equal(status({...retained,lastKnownGoodUsed:{taf:true}},"2026-12-05T13:08Z"),"USED_LAST_GOOD");
+  assert.equal(selectOpsWeatherSources(null,null,retained,Date.parse("2027-01-05T13:08Z")).taf,null);
+});
+
+test("transport failures preserve the independently cached TAF while live observations advance",async context=>{
+  context.mock.method(Date,"now",()=>replayNow);
+  const observed={...repositoryWeather,taf:"TAF UNAVAILABLE",tafFetchStatus:"FAILED"};
+  const fixtures=serveOpsFeeds(context,{pages:503,repository:observed});
+  const read=()=>readOpsWeatherFeeds(pagesWeatherUrl,undefined,()=>forecastUpdate);
+  const partial=await read();
+  assert.deepEqual(partial.snapshot,observed);
+  assert.equal(partial.retainedOps,false);
+  assert.equal(partial.taf.raw,updatedTaf);
+  assert.equal(partial.taf.status,"USED_LAST_GOOD");
+  fixtures.repository=429;
+  const offline=await read();
+  assert.equal(offline.feedReached,false);
+  assert.equal(offline.retainedOps,true);
+  assert.equal(offline.taf.status,"USED_LAST_GOOD");
+  fixtures.repository={...observed,taf:updatedTaf,tafFetchStatus:"OK"};
+  const recovered=await read();
+  assert.equal(recovered.taf.status,"OK");
+  assert.equal(recovered.retainedOps,false);
 });
 
 test("reload, resume, and reconnect preserve a correction and the next RVR omission",async context=>{
@@ -223,6 +324,8 @@ test("failed or partial refresh preserves independent last-valid METAR and TAF d
   assert.equal(merged.feelsLikeF,68);
   assert.equal(merged.humidity,88);
   assert.equal(merged.feedStatus,"DEGRADED");
+  assert.equal(merged.metarFetchStatus,"USED_LAST_GOOD");
+  assert.equal(merged.tafFetchStatus,"USED_LAST_GOOD");
 });
 
 test("wind refresh replacement is atomic and independent of METAR validity",()=>{
@@ -268,6 +371,8 @@ test("validated cache restores; malformed or partial cache cannot replace it",()
   assert.deepEqual(restored?.currentWind,snapshot.currentWind);
   assert.equal(restored?.forecast[0].precipitationAgeMinutes,2);
   assert.equal(restored?.feedStatus,"DEGRADED");
+  assert.equal(restored?.metarFetchStatus,"USED_LAST_GOOD");
+  assert.equal(restored?.tafFetchStatus,"USED_LAST_GOOD");
   assert.equal(restoreWeatherCache("{bad", displayNow),null);
   assert.equal(restoreWeatherCache(JSON.stringify({version:1,savedAtIso:iso,weather:{condition:"clear", tafValidStartIso:"2026-07-20T00:00:00Z", tafValidEndIso:"2026-07-21T00:00:00Z", solarDays:[{date:"2026-07-20"}]}}), displayNow),null); // Still fails due to missing fields
   const malformed=JSON.parse(raw);malformed.weather.currentWind={...malformed.weather.currentWind,directionType:"variable",directionDegrees:180};

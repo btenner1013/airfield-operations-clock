@@ -167,7 +167,7 @@ function rematchPrecipitation(rows:Weather["forecast"], samples:Weather["forecas
 
 const isTerminalTaf=(raw:string|null|undefined)=>/\b(?:CNL|NIL)\b/i.test(raw??"");
 
-function tafRevisionRank(raw:string|null|undefined):number {
+export function tafRevisionRank(raw:string|null|undefined):number {
   if(isTerminalTaf(raw))return 3;
   if(/\bCOR\b/i.test(raw??""))return 2;
   return /\bAMD\b/i.test(raw??"")?1:0;
@@ -193,6 +193,12 @@ export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weathe
   if(!result.validatedOps&&!result.windValid&&isCurrentObservedWind(previous.currentWind,result.weather.lastRefreshAttemptIso)) merged.currentWind=previous.currentWind;
   if(!result.feedReached) merged.currentLightning={...result.weather.currentLightning,isStale:false,isUnavailable:true};
   if(result.rejectOps)preserve(merged,previous,OBSERVATION_KEYS);
+  if(result.rejectOps||result.retainedOps||!result.feedReached||!result.metarValid||olderObservation) {
+    if(merged.metarObsIso)merged.metarFetchStatus="USED_LAST_GOOD";
+    if(result.rejectOps||result.retainedOps||!result.feedReached) {
+      merged.wxAlertSourceContext={...merged.wxAlertSourceContext,retained:true};
+    }
+  }
   merged.lastReportedTemperature=retainReportedTemperature(previous.lastReportedTemperature,result.feedReached?merged:{currentOpsWeather:null},reference);
   const terminal=isTerminalTaf(result.weather.rawTaf);
   const previousTerminal=isTerminalTaf(previous.rawTaf);
@@ -209,7 +215,7 @@ export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weathe
     merged.forecast=rematchPrecipitation(previous.forecast,result.modelValid?incomingForecast:[],result);
     // Do not promote a forecast alert derived from the rejected TAF. The
     // METAR/ATIS and observation alerts from this fetch are independent.
-    if(outOfOrder)merged.tafFetchStatus=OUT_OF_ORDER_TAF;
+    merged.tafFetchStatus=outOfOrder?OUT_OF_ORDER_TAF:"USED_LAST_GOOD";
   }
   if(!outOfOrder&&terminal) {
     merged.priorFutureWxTaf=null;
@@ -220,15 +226,18 @@ export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weathe
   } else if(acceptTaf){
     const current=futureWxTaf(merged.rawTaf,merged.tafIssueIso);
     const last=futureWxTaf(previous.rawTaf,previous.tafIssueIso);
-    merged.priorFutureWxTaf=current?.raw===last?.raw
-      ? previous.priorFutureWxTaf??null
-      : retainPriorFutureWxTaf(current,[last,previous.priorFutureWxTaf]);
+    merged.priorFutureWxTaf=retainPriorFutureWxTaf(current,
+      [last,previous.priorFutureWxTaf,result.weather.priorFutureWxTaf]);
     if(!incomingForecast.length&&previous.forecast.length&&!previousTerminal) {
       merged.forecast=rematchPrecipitation(previous.forecast,[],result);
     }
   }
   // Retained rows must not masquerade as fresh forecast winds.
-  if(!acceptTaf||!incomingForecast.length) merged.forecast=merged.forecast.map(row=>({...row,forecastWind:null}));
+  if(!acceptTaf||!incomingForecast.length||merged.tafFetchStatus!=="OK")
+    merged.forecast=merged.forecast.map(row=>({...row,forecastWind:null}));
+  if(result.rejectOps||result.retainedOps||outOfOrder||!result.tafValid||!result.metarValid||olderObservation) {
+    if(merged.feedStatus==="OK")merged.feedStatus="DEGRADED";
+  }
   if(result.weather.birdRisk==="UNAVAILABLE"&&previous.birdRisk!=="UNAVAILABLE") preserve(merged,previous,["birdRisk","birdBasis","birdUpdated"]);
   return merged;
 }
@@ -372,7 +381,9 @@ export function restoreWeatherCache(raw:string|null, displayNow: Date):Weather|n
     const runwayOperations=restoreRunwayOperationsCache(raw,displayNow);
     // A cached current hazard is a retained report until an Ops fetch re-establishes it.
     const wxAlertSourceContext={...(candidate.wxAlertSourceContext&&typeof candidate.wxAlertSourceContext==="object"&&!Array.isArray(candidate.wxAlertSourceContext)?candidate.wxAlertSourceContext:{}),retained:true};
-    return {...candidate,currentOpsWeather:null,wxAlertSourceContext,forecast:candidate.forecast.map(row=>({...row,forecastWind:null})),runwayOperations,feedStatus:"DEGRADED",requestStatus:"IDLE",feedError:"RESTORED CACHE"};
+    return {...candidate,currentOpsWeather:null,wxAlertSourceContext,
+      metarFetchStatus:"USED_LAST_GOOD",tafFetchStatus:"USED_LAST_GOOD",
+      forecast:candidate.forecast.map(row=>({...row,forecastWind:null})),runwayOperations,feedStatus:"DEGRADED",requestStatus:"IDLE",feedError:"RESTORED CACHE"};
   } catch { return null; }
 }
 

@@ -412,7 +412,7 @@ function resolveWithin(day:number,hour:number,minute:number,start:Date,end:Date)
 
 function groupWeather(raw:string,sourceKind:WeatherSourceKind,temporary=false,probability:number|null=null):OperationalWeather { const sky=parseAviationSky(raw);return resolveOperationalWeather({text:raw,...sky,sourceKind,temporary,probability}); }
 export function parseStructuredTaf(raw:string,reference:Date):TafTimeline|null {
-  const taf=(raw||"").toUpperCase().replace(/\s+/g," ").trim(),issue=taf.match(/\bKMEM\s+(\d{2})(\d{2})(\d{2})Z\b/),validity=taf.match(/\b(\d{2})(\d{2})\/(\d{2})(\d{2})\b/);if(!issue||!validity)return null;
+  const taf=(raw||"").toUpperCase().replace(/\s+/g," ").split(/\sRMK\s/)[0].trim(),issue=taf.match(/\bKMEM\s+(\d{2})(\d{2})(\d{2})Z\b/),validity=taf.match(/\b(\d{2})(\d{2})\/(\d{2})(\d{2})\b/);if(!issue||!validity)return null;
   const issueDate=nearestDate(Number(issue[1]),Number(issue[2]),Number(issue[3]),reference),validStart=issueDate?nearestDate(Number(validity[1]),Number(validity[2]),0,issueDate):null,validEnd=validStart?firstAfter(Number(validity[3]),Number(validity[4]),0,validStart):null;if(!issueDate||!validStart||!validEnd||validEnd<=validStart||validEnd.getTime()-validStart.getTime()>72*3600000)return null;
   const markerRe=/\b(FM\d{6}|TEMPO\s+\d{4}\/\d{4}|PROB(?:30|40)(?:\s+TEMPO)?\s+\d{4}\/\d{4})\b/g,markers=[...taf.matchAll(markerRe)].filter(m=>(m.index??0)>(validity.index??0)+validity[0].length);
   const body=(index:number)=>taf.slice((markers[index].index??0)+markers[index][0].length,index+1<markers.length?(markers[index+1].index??taf.length):taf.length).trim(),contentStart=(validity.index??0)+validity[0].length;

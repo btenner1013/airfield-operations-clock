@@ -26,7 +26,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Weather history, TAF boundary invariants and operational safeguards
+        run: |
+          test -s tests/future-wx-invariant.test.mjs
+          test -s tests/observed-wx-history.test.mjs
+          npm test
       - run: npx next build
+      - name: Verify Future WX on desktop and phone before uploading Pages
+        run: npm run test:future-wx-browser
       - id: upload
         uses: actions/upload-pages-artifact@v3
         with:

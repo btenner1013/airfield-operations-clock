@@ -40,18 +40,20 @@ test('the reported KMEM 19:00 local tile calls 22-kt gusts gusty winds',()=>{
  const n=Date.parse('2026-12-06T22:00Z');
  const taf='TAF KMEM 062041Z 0621/0724 22011G23KT P6SM SCT100 FM070100 27013G22KT P6SM SKC FM070400 32015G22KT P6SM BKN022 FM070800 35013G20KT P6SM BKN018 FM071300 01011KT P6SM SKC';
  const rows=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,category:'VFR',codes:[]},[],'America/Chicago').rows;
- assert.deepEqual(rows.map(r=>[r.stamp,r.label]),[['19:00L','GUSTY WINDS'],['06 DEC 22:00L–07 DEC 02:00L','MVFR CEILING + GUSTY WINDS']]);
- assert.equal(rows[0].windLabel,'270 @ 13 G22 kts');
+ assert.deepEqual(rows.map(r=>[r.stamp,r.label]),[['15:00L\u201319:00L','GUSTY WINDS'],['19:00L','GUSTY WINDS'],['06 DEC 22:00L–07 DEC 02:00L','MVFR CEILING + GUSTY WINDS']]);
+ assert.equal(rows[1].windLabel,'270 @ 13 G22 kts');
  assert.equal(rows[0].windIcon,true);
 });
 test('a direction-only shift without significant wind gets no tile',()=>{
  const rows=talk('18015KT P6SM SKC FM030700 28015KT P6SM SKC',undefined,{available:true,category:'VFR',codes:[]}).rows;
  assert.deepEqual(rows.map(r=>r.label),['VFR CONTINUES']);
 });
-test('high sustained winds get their own label, without duplicating the same strength for a later turn',()=>{
+test('high sustained winds get their own label, and a later turn gets its own exact interval',()=>{
  const rows=talk(base+' FM030700 27025KT P6SM SKC FM031200 33025KT P6SM SKC').rows;
- assert.deepEqual(rows.map(r=>r.label),['HIGH WINDS']);
+ assert.deepEqual(rows.map(r=>r.label),['HIGH WINDS','HIGH WINDS']);
  assert.equal(rows[0].windLabel,'270 @ 25 kts');
+ assert.equal(rows[1].windLabel,'330 @ 25 kts');
+ assert.equal(rows[0].until,rows[1].start);
  assert.equal(rows[0].tone,'red');
 });
 test('quiet VFR without an available observation is a forecast, not a claim of continuity',()=>{
@@ -74,28 +76,29 @@ test('mixed and thunder intensity stay readable and never rate the storm by rain
 });
 test('the thunderstorm conditional window stays PSBL after it opens',()=>{
  const rows=talk(actual,'2026-12-04T00:30Z',{available:true,codes:['-SHRA']}).rows;
- assert.equal(rows.length,1);
- assert.equal(rows[0].label,'PSBL TSTMS WITH RAIN');
- assert.equal(rows[0].stamp,'00:00z–06:00z');
+ assert.deepEqual(rows.map(r=>r.label),['LIGHT RAIN SHOWERS','PSBL TSTMS WITH RAIN']);
+ assert.equal(rows[0].windLabel,'170 @ 14 G22 kts');
+ assert.equal(rows[1].stamp,'00:00z\u201306:00z');
 });
-test('an active conditional window does not repeat the identical reported storm',()=>{
+test('an active conditional window survives an identical reported storm',()=>{
  const rows=talk(base+' PROB30 0306/0309 2SM TSRA BKN025CB','2026-12-03T06:15Z',{available:true,codes:['TSRA']}).rows;
- assert.equal(rows.length,0);
+ assert.deepEqual(rows.map(r=>[r.probability,r.codes,r.until]),[[30,['TSRA'],now('2026-12-03T09:00Z')]]);
 });
 test('familiar hazards, category change, return to VFR and chronological cap',()=>{
  const rows=talk(base+' FM030530 15010KT 4SM -RA OVC008 FM030800 15010KT P6SM OVC040 FM031000 26025G55KT 1/4SM +TSRAGR OVC006CB FM031300 02012KT 1SM FZRAPL OVC006 FM031700 03010KT 1/4SM FZFG VV002').rows;
  assert.equal(rows.length,3);
- assert.deepEqual(rows.map(r=>r.tone),['blue','green','red']);
- assert.equal(rows[1].label,'VFR EXPECTED');
- assert.match(rows[2].label,/HEAVY RAIN & HAIL/);
- assert.deepEqual(rows.map(r=>r.start),[now('2026-12-03T05:30Z'),now('2026-12-03T08:00Z'),now('2026-12-03T10:00Z')]);
+ assert.deepEqual(rows.map(r=>r.tone),['red','red','red']);
+ assert.match(rows[0].label,/HEAVY RAIN & HAIL/);
+ assert.match(rows[1].label,/FREEZING RAIN & ICE PELLETS/);
+ assert.equal(rows[2].label,'FREEZING FOG');
+ assert.deepEqual(rows.map(r=>r.start),[10,13,17].map(h=>now('2026-12-03T'+h+':00Z')));
  const recover=talk('16008KT 4SM -RA OVC008 FM031700 18010KT P6SM BKN040').rows;
- assert.equal(recover.at(-1).label,'VFR EXPECTED');
+ assert.equal(recover.at(-1).label,'VFR FORECAST');
 });
 test('dates, minutes, month rollover, expired and unknown never become clear',()=>{
  assert.equal(futureWxTime(now('2026-12-31T23:30Z'),now(),now('2027-01-01T03:00Z')),'31 DEC 23:30z–01 JAN 03:00z');
  assert.equal(talk(base,'2026-12-04T06:00Z').empty,'FORECAST UNAVAILABLE');
- assert.equal(talk('16006KT').empty,'NO SIGNIFICANT CHANGE IN WINDOW');
+ assert.deepEqual(talk('16006KT').rows.map(r=>[r.label,r.windLabel,r.metrics]),[['WIND','160 @ 06 kts',[]]]);
  assert.equal(talk('16006KT','2026-12-02T23:45Z').empty,'FORECAST NOT YET VALID');
 });
 test('wind shear is not mistaken for surface wind or buried by a routine sky change',()=>{
@@ -123,15 +126,17 @@ const sharedStorm={severity:'forecast',sources:['TAF'],code:'TSRA',tafGroupType:
 const fromBoard=(taf,alerts,instant='2026-12-03T07:00:00Z')=>buildFutureWxEvents(parseStructuredTaf(taf,new Date(instant)),Date.parse(instant),{available:true,codes:[]},alerts);
 test('matching Board alert keeps its identity beside prevailing showers at the same time',()=>{
  const rows=fromBoard('TAF KMEM 030532Z 0306/0412 '+newer,[sharedStorm],'2026-12-03T14:00:00Z').rows;
- assert.deepEqual(rows.slice(0,2).map(r=>r.label),['LIGHT RAIN SHOWERS','PSBL TSTMS WITH RAIN']);
- assert.equal(rows[0].start,rows[1].start);
- assert.equal(rows[1].stamp,'03 DEC 20:00z–04 DEC 02:00z');
- assert.match(rows[1].detail,/PROB30 · MIST/);
- assert.equal(rows[1].tone,'amber');
- assert.equal(rows[1].boardTop,true);
+ const storm=rows[0].chances[0];
+ assert.deepEqual([rows[0].label,storm.label],['LIGHT RAIN SHOWERS','PSBL TSTMS WITH RAIN']);
+ assert.ok(rows[1].shearLabel&&rows[2].shearLabel);
+ assert.equal(rows[0].start,storm.start);
+ assert.equal(storm.stamp,'03 DEC 20:00z–04 DEC 02:00z');
+ assert.match(storm.detail,/PROB30 · MIST/);
+ assert.equal(storm.tone,'amber');
+ assert.equal(storm.boardTop,true);
  assert.equal(rows[0].windLabel,'140 @ 10 kts');
  assert.equal(rows[0].windSignificant,false);
- assert.equal(rows[1].windLabel,'');
+ assert.equal(storm.windLabel,'');
  assert.equal(rows.length,3);
 });
 test('an observed or mismatched Board alert cannot replace a verified forecast row',()=>{
@@ -171,7 +176,7 @@ test('hazard rows distinguish unavailable and unlimited ceilings',()=>{
 test('a distant Board hazard loses alert pinning but remains in the forecast',()=>{
  const taf='TAF KMEM 030532Z 0306/0412 '+newer;
  const rows=fromBoard(taf,[sharedStorm],'2026-12-03T13:59:59Z').rows;
- assert.ok(rows.some(row=>row.codes.includes('TSRA')));
+ assert.ok(rows.flatMap(r=>[r,...r.chances??[]]).some(row=>row.codes.includes('TSRA')));
  assert.ok(rows.every(row=>!row.boardTop));
 });
 test('the Dec 4 planning timeline retains overnight mist and the half-mile fog window',()=>{
@@ -203,12 +208,17 @@ test('unnamed restrictions identify only the metrics that drive the worst catego
  assert.equal(talk('16006KT 10SM SKC FM031700 16006KT 6SM SKC').rows[0].label,'VISIBILITY CHANGE');
 });
 
-test('Dec 5 shows the quarter-mile TEMPO and both recovery steps before later storms',()=>{
+test('Dec 5 shows the quarter-mile TEMPO and prioritizes storms while retaining the VFR time',()=>{
  const taf='TAF KMEM 050903Z 0509/0612 VRB03KT 3SM BR BKN005 FM051000 25004KT 2SM BR BCFG BKN003 OVC010 TEMPO 0510/0514 1/4SM FG VV003 FM051600 17003KT P6SM SCT004 BKN015 FM051800 16005KT P6SM SCT015 BKN040 OVC200 FM060300 13007KT P6SM BKN200 PROB30 0603/0606 4SM -TSRA BKN050CB FM060700 15012G20KT 4SM TSRA SCT015CB BKN040';
  const time=now('2026-12-05T11:34Z'), tl=parseStructuredTaf(taf,new Date(time));
- const {rows}=buildFutureWxEvents(tl,time,{available:true,codes:['BR','BCFG'],category:'LIFR'});
- assert.deepEqual(rows.map(r=>r.label),['MIST & PATCHES OF FOG','MVFR EXPECTED','VFR EXPECTED']);
- const [fog,mvfr,vfr]=rows;
+ const {rows,recoveryStatus}=buildFutureWxEvents(tl,time,{available:true,codes:['BR','BCFG'],category:'LIFR'});
+ assert.deepEqual(rows.map(r=>r.label),['MIST & PATCHES OF FOG','PSBL TSTMS WITH LIGHT RAIN','TSTMS WITH RAIN']);
+ assert.equal(recoveryStatus,'VFR FORECAST 18:00z');
+ const [fog]=rows;
+ const earlier=parseStructuredTaf(taf.split(' PROB30')[0],new Date(time));
+ const [,mvfr,vfr]=buildFutureWxEvents(earlier,time,{available:true,codes:['BR','BCFG'],category:'LIFR'}).rows;
+ assert.equal(mvfr.label,'MVFR EXPECTED');
+ assert.equal(vfr.label,'VFR RETURNS');
  assert.equal(fog.stamp,'10:00z–16:00z');
  assert.deepEqual(fog.metrics.map(m=>[m.text,m.category]),[['CIG 300 FT','LIFR'],['VIS 2 SM','IFR']]);
  assert.equal(fog.tempo[0].stamp,'10:00z–14:00z');
@@ -230,14 +240,14 @@ test('Dec 5 shows the quarter-mile TEMPO and both recovery steps before later st
 test('Dec 5 1128Z retains active fog and nests the later thunderstorm chance without losing recovery',()=>{
  const taf='TAF KMEM 051128Z 0512/0618 25004KT 2SM BR BCFG BKN004 TEMPO 0512/0515 1/4SM FG VV003 FM051500 17003KT P6SM SCT004 SCT015 FM051700 16005KT P6SM SCT015 BKN040 OVC200 FM060100 13007KT P6SM -SHRA VCTS SCT035CB BKN200 PROB30 0602/0606 3SM -TSRA BKN035CB FM060700 15012G20KT 4SM TSRA SCT008 OVC015CB FM061700 20014G22KT P6SM SCT020';
  const time=now('2026-12-05T13:00Z'), tl=parseStructuredTaf(taf,new Date(time));
- const {rows}=buildFutureWxEvents(tl,time,{available:true,codes:['BR','BCFG'],category:'LIFR'});
+ const {rows,recoveryStatus}=buildFutureWxEvents(tl,time,{available:true,codes:['BR','BCFG'],category:'LIFR'});
  assert.equal(rows.length,3);
- const [fog,vfr,nearby]=rows;
+ const [fog,nearby,storm]=rows;
  assert.equal(fog.stamp,'12:00z–15:00z');
  assert.equal(fog.metrics[0].text,'CIG 400 FT');
  assert.equal(fog.tempo[0].metrics.find(m=>m.kind==='VIS').text,'VIS ¼ SM');
- assert.equal(vfr.label,'VFR EXPECTED');
- assert.equal(vfr.stamp,'15:00z');
+ assert.equal(recoveryStatus,'VFR FORECAST 15:00z');
+ assert.equal(storm.label,'TSTMS WITH RAIN');
  assert.equal(nearby.stamp,'06 DEC 01:00z–07:00z');
  assert.deepEqual(nearby.codes,['-SHRA','VCTS']);
  assert.equal(nearby.chances[0].probability,30);
@@ -248,7 +258,8 @@ test('Dec 5 1128Z retains active fog and nests the later thunderstorm chance wit
  assert.equal(storms.label,'TSTMS WITH RAIN');
  assert.equal(storms.windLabel,'150 @ 12 G20 kts');
  const crossing=parseStructuredTaf(taf.replace('PROB30 0602/0606','PROB30 0602/0608'),new Date(time));
- assert.ok(buildFutureWxEvents(crossing,time).rows.every(row=>!row.chances?.length));
+ assert.deepEqual(buildFutureWxEvents(crossing,time).rows.flatMap(row=>row.chances??[]).map(r=>r.stamp),
+   ['06 DEC 02:00z\u201307:00z','06 DEC 07:00z\u201308:00z']);
 });
 
 test('Dec 5 1502Z replays the observed IFR while the VFR forecast is already valid',()=>{
@@ -271,8 +282,11 @@ test('already-valid improvements have no new ETA, and conditional recovery is no
  const n='2026-12-03T04:00Z';
  assert.equal(talk('16006KT P6SM BKN015',n,observed).recoveryStatus,'MVFR NOT OBSERVED · NO NEW VFR ETA');
  assert.equal(talk('16006KT P6SM BKN006',n,observed).recoveryStatus,'IFR NOT OBSERVED · NO NEW VFR ETA');
- assert.equal(talk('16006KT 1/4SM OVC003 TEMPO 0305/0307 P6SM SKC',n,observed).rows.length,0);
- assert.match(talk('16006KT 2SM OVC008 FM030900 15008KT P6SM -RA BKN060',n,observed).rows.at(-1).detail,/VFR EXPECTED/);
+ const temporary=talk('16006KT 1/4SM OVC003 TEMPO 0305/0307 P6SM SKC',n,observed);
+ assert.deepEqual(temporary.rows.map(r=>[r.label,r.conditional,r.recoveryCategory]),
+   [['LIFR CEILING & VISIBILITY',false,undefined],['VFR FORECAST',true,undefined]]);
+ assert.equal(temporary.recoveryStatus,'NO VFR ETA');
+ assert.match(talk('16006KT 2SM OVC008 FM030900 15008KT P6SM -RA BKN060',n,observed).rows.at(-1).detail,/VFR RETURNS/);
  const missedVfr=talk('16006KT P6SM SKC',n,observed);
  assert.equal(missedVfr.recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
  assert.deepEqual(missedVfr.rows.map(r=>[r.label,r.recoveryCategory]),[['VFR FORECAST',undefined]]);
@@ -310,7 +324,7 @@ test('observed VFR gets a single quiet tile, but genuine hazards replace it',()=
  assert.deepEqual(talk(base,undefined,obs).rows.map(r=>[r.label,r.tone,r.quietSummary]),[['VFR CONTINUES','green',true]]);
  const rows=talk(base+' FM030400 16006KT 3SM BR BKN018 FM030700 17014G28KT P6SM BKN070',undefined,obs).rows;
  assert.equal(rows.at(-1).label,'GUSTY WINDS');
- assert.doesNotMatch(rows.at(-1).detail,/VFR EXPECTED/);
+ assert.doesNotMatch(rows.at(-1).detail,/VFR (?:FORECAST|RETURNS)/);
 });
 
 test('quiet forecast uses a Memphis range through expiration, with the ending local date',()=>{
@@ -324,7 +338,7 @@ test('quiet forecast uses a Memphis range through expiration, with the ending lo
  assert.equal(r.start,n);
  assert.equal(buildFutureWxEvents(taf,r.until,obs).empty,'FORECAST UNAVAILABLE');
  const withGap={...taf,prevailing:[taf.prevailing[0]]};
- assert.equal(buildFutureWxEvents(withGap,n,obs).rows.length,0);
+ assert.deepEqual(buildFutureWxEvents(withGap,n,obs).rows.map(r=>[r.label,r.until]),[['VFR CONTINUES',now('2026-12-09T04:00Z')]]);
 });
 
 test('quiet 30-hour KMEM TAF runs to Memphis midnight, not 24 hours ahead',()=>{
@@ -392,7 +406,8 @@ test('Dec 17 18:39Z: show VFR forecast at the active TEMPO end alongside the rem
  assert.deepEqual(atEnd.rows.map(r=>r.label),['GUSTY WINDS']);
  assert.equal(atEnd.recoveryStatus,'VFR NOT OBSERVED · NO NEW VFR ETA');
  const observedVfr=dec17GustEvents(undefined,undefined,{...dec17Mvfr,category:'VFR'});
- assert.deepEqual(observedVfr.rows.map(r=>r.label),['GUSTY WINDS','MVFR CEILING']);
+ assert.deepEqual(observedVfr.rows.map(r=>r.label),['GUSTY WINDS']);
+ assert.deepEqual(observedVfr.rows[0].tempo.map(t=>[t.label,t.stamp]),[['MVFR CEILING','12:00L\u201313:00L']]);
  assert.equal(observedVfr.recoveryStatus,undefined);
 });
 
@@ -432,27 +447,27 @@ test('Dec 17 21:04Z: observed MVFR gets the already-valid VFR forecast through T
  assert.equal(render(n,{...observed,category:'VFR'}).rows[0].label,'VFR CONTINUES');
  assert.deepEqual(render(now('2026-12-19T00:00Z')),{rows:[],empty:'FORECAST UNAVAILABLE'});
  const lateHazard=parseStructuredTaf(raw+' PROB30 1822/1824 3SM TSRA BKN008CB',new Date(n));
- assert.deepEqual(render(n,observed,lateHazard).rows,[]);
+ assert.deepEqual(render(n,observed,lateHazard).rows.map(r=>[r.label,r.until]),[['VFR FORECAST',n+24*3600000]]);
  const earlyHazard=parseStructuredTaf(raw.replace('FM180000','PROB30 1721/1722 3SM TSRA BKN008CB FM180000'),new Date(n));
  const afterHazard=now('2026-12-17T22:04Z');
  assert.equal(render(afterHazard,observed,earlyHazard).rows[0].start,afterHazard);
 });
 
-test('an empty change list is not a quiet forecast when current rain or gusts persist',()=>{
+test('observed rain or gusts cannot cancel an active forecast or override a quiet TAF',()=>{
  const obs={available:true,category:'VFR',codes:['-RA']};
- assert.deepEqual(talk('16006KT P6SM -RA BKN080',undefined,obs).rows,[]);
+ assert.deepEqual(talk('16006KT P6SM -RA BKN080',undefined,obs).rows.map(r=>r.label),['LIGHT RAIN']);
  const wind=resolveForecastWind(parseStructuredTaf('TAF KMEM 022337Z 0300/0406 16018G25KT P6SM SKC',new Date(now())).windPeriods,now());
  assert.ok(wind);
- assert.deepEqual(talk('16018G25KT P6SM SKC',undefined,{...obs,codes:[],wind}).rows,[]);
- assert.deepEqual(talk(base,undefined,{...obs,codes:[],wind}).rows,[]);
+ assert.deepEqual(talk('16018G25KT P6SM SKC',undefined,{...obs,codes:[],wind}).rows.map(r=>r.windLabel),['160 @ 18 G25 kts']);
+ assert.deepEqual(talk(base,undefined,{...obs,codes:[],wind}).rows.map(r=>r.label),['VFR CONTINUES']);
 });
 
 test('with below-VFR observations, the next VFR return remains within the chronological three-tile cap',()=>{
  const taf='16006KT 1/2SM FG OVC003 FM030400 16006KT 2SM -RA OVC008 FM030500 19012G22KT 3SM -RA BKN018 FM030600 16006KT 2SM -SN OVC007 FM030700 16006KT P6SM SCT040';
  const rows=talk(taf,undefined,{available:true,category:'LIFR',codes:['FG']}).rows;
  assert.equal(rows.length,3);
- assert.equal(rows.at(-1).label,'VFR EXPECTED');
- assert.deepEqual(rows.map(r=>r.stamp),['04:00z','05:00z','07:00z']);
+ assert.equal(rows.at(-1).label,'VFR RETURNS');
+ assert.deepEqual(rows.map(r=>r.stamp),['00:00z\u201304:00z','04:00z','07:00z']);
 });
 
 test('Dec 5 1739Z puts storm ending and remaining MVFR ceiling ahead of the wind shift',()=>{
@@ -499,11 +514,13 @@ test('the Dec 16 KMEM forecast uses the open slot for gusts after the two shear 
  assert.equal(rows[2].tone,'amber');
 });
 
-test('post-shear wind uses only spare capacity and still has to meet the gust threshold',()=>{
+test('minor gusts use only spare capacity and preserve exact forecast speeds',()=>{
  const full=dec16Rows(dec16ShearTaf+' FM171200 23012G20KT 2SM -RA BKN008');
  assert.deepEqual(full.map(r=>r.label),['LOW-LEVEL WIND SHEAR','LOW-LEVEL WIND SHEAR','LIGHT RAIN']);
  const weaker=dec16Rows(dec16ShearTaf.replace('23012G20KT','23012G19KT'));
- assert.deepEqual(weaker.map(r=>r.label),['LOW-LEVEL WIND SHEAR','LOW-LEVEL WIND SHEAR']);
+ assert.deepEqual(weaker.map(r=>r.label),['GUSTY WINDS','LOW-LEVEL WIND SHEAR','LOW-LEVEL WIND SHEAR']);
+ assert.equal(weaker[0].windLabel,'180 @ 10 G16 kts');
+ assert.equal(weaker[0].windSignificant,false);
 });
 
 test('Dec 6 KMEM forecast keeps both shear windows and a wind-free PROB30 inside the first one',()=>{
@@ -595,7 +612,7 @@ test('Dec 10 rollover keeps forecast MVFR visible and labels VFR as forecast unt
  assert.equal(rowsAt('2026-12-10T17:16Z',true,'MVFR').at(-1).label,'VFR RETURNS + GUSTY WINDS');
 });
 
-test('KMEM Dec 10 keeps unobserved gusts visible across the 22Z handoff and clears them at 01Z',()=>{
+test('KMEM Dec 10 keeps forecast gusts visible across the 22Z handoff and clears them at 01Z',()=>{
  const taf='TAF KMEM 101720Z 1018/1124 30016G24KT P6SM BKN030 FM102200 30014G20KT P6SM SCT035 FM110100 30008KT P6SM SKC FM110500 28004KT P6SM SKC FM111500 20006KT P6SM SKC';
  const eventAt=(time,observation)=>{
   const n=now(time);
@@ -612,7 +629,7 @@ test('KMEM Dec 10 keeps unobserved gusts visible across the 22Z handoff and clea
  }
  for(const gust of [20,25]){
   const result=eventAt(at,{...fresh,wind:wind(14,gust)});
-  assert.equal(result.rows.some(r=>r.label.includes('GUSTY WINDS')),false);
+   assert.deepEqual(result.rows.map(r=>r.windLabel),['300 @ 14 G20 kts']);
  }
  const prior=eventAt('2026-12-10T21:59Z',fresh);
  assert.deepEqual(prior.rows.map(r=>r.label),['MVFR CEILING + GUSTY WINDS','VFR FORECAST + GUSTY WINDS']);
@@ -655,20 +672,20 @@ test('Dec 14 live TAF protects the 16:00 G25 increase and 21:00 VFR in three chr
  const taf='TAF KMEM 140546Z 1406/1512 05006KT 4SM -RA BR BKN005 OVC010 FM140800 01009KT 3SM -RA BR OVC003 FM141800 33012G20KT 5SM -SHRA BR OVC005 FM142200 33015G25KT P6SM OVC005 PROB30 1422/1503 5SM -RA BR FM150300 33007KT P6SM SCT005 FM150900 30005KT P6SM SCT025 SCT250';
  const result=buildFutureWxEvents(parseStructuredTaf(taf,new Date(n)),n,{available:true,category:'LIFR',codes:['RA','BR']},[],'America/Chicago');
  assert.deepEqual(result.rows.map(r=>[new Date(r.start).toISOString(),r.windLabel]),[
-  ['2026-12-14T18:00:00.000Z','330 @ 12 G20 kts'],['2026-12-14T22:00:00.000Z','330 @ 15 G25 kts'],['2026-12-15T03:00:00.000Z','330 @ 07 kts']]);
+  ['2026-12-14T06:00:00.000Z','050 @ 06 kts'],['2026-12-14T22:00:00.000Z','330 @ 15 G25 kts'],['2026-12-15T03:00:00.000Z','330 @ 07 kts']]);
  const [,peak,recovery]=result.rows;
  assert.equal(peak.chances.length,1);
  assert.equal(peak.chances[0].probability,30);
  assert.equal(peak.chances[0].stamp,'16:00L–21:00L');
  assert.equal(peak.chances[0].windLabel,'');
- assert.equal(recovery.label,'VFR EXPECTED');
+ assert.equal(recovery.label,'VFR RETURNS');
 });
 
 test('a gust escalation does not displace an underway thunderstorm',()=>{
  const rows=talk('04005KT 4SM TSRA OVC007 FM030800 33012G20KT 5SM -SHRA BR OVC005 FM031200 33015G25KT P6SM OVC005 FM031700 33007KT P6SM SCT005',undefined,{available:true,category:'LIFR',codes:['RA','BR']}).rows;
  assert.equal(rows.length,3);
  assert.ok(rows[0].codes.includes('TSRA'));
- assert.equal(rows[2].label,'VFR EXPECTED');
+ assert.equal(rows[2].label,'VFR RETURNS');
 });
 
 test('KMEM midnight VFR recovery with SCT020 keeps its forecast time and uses partly-cloudy artwork',()=>{
@@ -679,7 +696,7 @@ test('KMEM midnight VFR recovery with SCT020 keeps its forecast time and uses pa
   const recovery=rows.find(row=>row.recoveryCategory==='VFR');
   assert.ok(recovery);
   assert.equal(recovery.stamp,'15 DEC 00:00L');
-  assert.equal(recovery.label,'VFR EXPECTED');
+  assert.equal(recovery.label,'VFR RETURNS');
   assert.equal(recovery.theme,'partly-cloudy');
   assert.deepEqual(recovery.codes,[]);
 });
@@ -752,10 +769,14 @@ test('storm priority never moves a shower chance across an FM boundary or pulls 
   for(const raw of [dec23Taf.replace('2308/2311','2308/2315'),laterStorm]){
     const rows=dec23Rows('09:04',raw);
     assert.equal(rows.length,3);
-    assert.equal(rows[0].chances,undefined);
-    assert.deepEqual(rows[1].codes,['-SHRA']);
-    assert.equal(rows[1].probability,30);
-    assert.equal(rows[2].recoveryCategory,'VFR');
+    const chance=rows[0].chances[0];
+    assert.deepEqual(chance.codes,['-SHRA']);
+    assert.equal(chance.probability,30);
+    assert.ok(chance.until<=rows[0].until);
+    const recovery=rows.find(r=>r.recoveryCategory==='VFR');
+    const storm=rows.find(r=>r.codes.includes('-TSRA'));
+    assert.equal(recovery.start,now('2026-12-23T18:00Z'));
+    assert.equal(storm.start,now(raw===laterStorm?'2026-12-23T19:00Z':'2026-12-23T14:00Z'));
   }
 });
 
@@ -775,13 +796,13 @@ test('Dec 23 1139Z update pairs the shower chance with its exact gust window to 
   assert.deepEqual(rows[2].codes,['-TSRA']);
   assert.equal(rows[2].detail,'PROB30 · MVFR · CIG 1,000 FT · VIS 5 SM');
 
-  // A new observation can remove the 06–09 gust preview and reserve the last
-  // tile for recovery. Keep the conditional storm with its own 09–13 parent.
+  // Matching wind and missing wind both leave the prevailing forecast intact.
   for(const wind of [parseForecastWindToken('18012G20KT'),null]){
     const changed={...obs,category:'MVFR',wind};
     const after=buildFutureWxEvents(parseStructuredTaf(raw,new Date(n)),n,changed,alerts,'America/Chicago').rows;
     assert.deepEqual(after.map(r=>r.stamp),['06:00L–09:00L','09:00L','16:00L']);
-    assert.equal(after[0].probability,30);
+    assert.equal(after[0].windLabel,'180 @ 12 G20 kts');
+    assert.equal(after[0].chances[0].probability,30);
     assert.equal(after[1].windLabel,'220 @ 15 G23 kts');
     assert.deepEqual(after[1].chances.map(c=>[c.stamp,c.codes,c.probability]),[['10:00L–13:00L',['-TSRA'],30]]);
     assert.equal(after[2].recoveryCategory,'VFR');
