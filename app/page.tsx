@@ -40,7 +40,7 @@ import { buildFutureWxEvents, futureWxTime } from "./futureWxEvents";
 import SolarLunarInstrument from "./SolarLunarInstrument";
 import BirdWatchGlyph from "./BirdWatchGlyph";
 import CurrentWeatherTrend from "./CurrentWeatherTrend";
-import { normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveReportedFlight } from "./currentWeatherTrends";
+import { hasCurrentFlightSources, normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveReportedFlight } from "./currentWeatherTrends";
 import OperationalWarning from "./OperationalWarning";
 import { resolveWeatherAlertPlacement } from "./weatherAlertPlacement";
 import { describeForecastSources, formatForecastWind } from "./forecastPresentation";
@@ -194,7 +194,7 @@ function resolveCurrentLightning(ops:OpsBoardWeather, metarFallback:LightningRep
   }
   return {...metarFallback,sourceTime:ops.metarObservedZ||null,isStale:/STALE|LAST_GOOD/.test(String(ops.metarFetchStatus||"").toUpperCase())};
 }
-async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSignal):Promise<WeatherFetchResult & {opsSnapshot?:OpsBoardWeather|null}> {
+async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSignal):Promise<WeatherFetchResult & {opsSnapshot?:OpsBoardWeather|null;delivery?:string}> {
   const feed=readOpsWeatherFeeds(CONFIG.opsBoardWeatherUrl,signal,readRetained);
   // NWS gridpoint PoP is preferred over the model's own: it is the product line the KMEM TAF
   // is written against. A failure here is not a weather failure, so it degrades to the
@@ -272,7 +272,8 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
       flash:forecastFeed?.wxAlertFlash,visible:forecastFeed?.wxAlertVisible},
   };
   weather.currentLightning=resolveCurrentLightning(ops,weather.currentLightning);
-  return {weather,metarValid,tafValid,modelValid,windValid,feedReached,retainedOps,validatedOps:Boolean(snapshot),opsSnapshot:snapshot};
+  const delivery=retainedOps?"saved":feedResult.value.downloaded===pages?"pages":"repository";
+  return {weather,metarValid,tafValid,modelValid,windValid,feedReached,retainedOps,validatedOps:Boolean(snapshot),opsSnapshot:snapshot,delivery};
 }
 function isNightAt(time:string,sunrise:string,sunset:string) {
   const parse=(v:string)=>{
@@ -357,7 +358,7 @@ function aviationStamp(value:string|null) { const time=value?Date.parse(value):N
 
 export default function Home() {
   const [weather,setWeather]=useState<Weather>(FALLBACK); const weatherRef=useRef<Weather>(FALLBACK); const [debug,setDebug]=useState<Theme|null>(null); const [debugPhase,setDebugPhase]=useState<"day"|"night"|"sunrise"|"sunset"|null>(null); const [debugBird,setDebugBird]=useState<"LOW"|"MODERATE"|"SEVERE"|null>(null); const [debugMoon,setDebugMoon]=useState<string|null>(null);
-  const [activeFlyby, setActiveFlyby] = useState<{ id: number; top: number; direction: "ltr" | "rtl"; duration: number } | null>(null);
+  const [activeFlyby, setActiveFlyby] = useState<{ id: number; top: number; direction: "ltr" | "rtl"; duration: number; preview: boolean } | null>(null);
   const [debugFlybyEnabled, setDebugFlybyEnabled] = useState<boolean | null>(null);
   const [debugFlybyDir, setDebugFlybyDir] = useState<"ltr" | "rtl" | null>(null);
   const [debugCloud,setDebugCloud]=useState<CloudCoverage|null>(null); const [debugCloudBase,setDebugCloudBase]=useState<number|null>(null); const [debugWind,setDebugWind]=useState<number|null>(null); const [debugWindSpeed,setDebugWindSpeed]=useState<number|null>(null); const [debugWindMode,setDebugWindMode]=useState<DebugWindMode|null>(null); const [debugWxAlert,setDebugWxAlert]=useState<DebugWxAlert|null>(null); const [debugFutureWeather,setDebugFutureWeather]=useState(false); const [perf,setPerf]=useState<"full"|"low">("full");
@@ -372,17 +373,17 @@ export default function Home() {
   
   // Spawning controls for single C-17 photo flyby
   const activeFlybyRemovalRef = useRef<number | null>(null);
-  // Routine category changes apply at the next launch.
+  // Read the latest eligibility inside the existing random launch timer.
   const flybyAllowedRef = useRef(false);
   const [flybySlot, setFlybySlot] = useState(0);
   
-  const triggerSpawn = useCallback((forcedDir?: "ltr" | "rtl") => {
+  const triggerSpawn = useCallback((forcedDir?: "ltr" | "rtl", preview=false) => {
     if (activeFlybyRemovalRef.current) window.clearTimeout(activeFlybyRemovalRef.current);
     const dir = forcedDir || debugFlybyDir || (Math.random() > 0.5 ? "ltr" : "rtl");
     const top = 9 + Math.random() * 7; // constrained to upper sky/header 9%-16%
     const duration = 9 + Math.random() * 4; // brisk 9s-13s transit
     const newId = Date.now();
-    setActiveFlyby({ id: newId, top, direction: dir, duration });
+    setActiveFlyby({ id: newId, top, direction: dir, duration, preview });
     activeFlybyRemovalRef.current = window.setTimeout(() => {
       setActiveFlyby(curr => (curr?.id === newId ? null : curr));
     }, duration * 1000);
@@ -409,10 +410,26 @@ export default function Home() {
     const ltg=q.get("debugLightning"); if(ltg) setDebugLightning(ltg);
     const fb=q.get("debugFlyby"); if(fb==="off") setDebugFlybyEnabled(false); else if(fb==="on") setDebugFlybyEnabled(true);
     const fbd=q.get("debugFlybyDir"); if(fbd==="ltr"||fbd==="rtl") setDebugFlybyDir(fbd);
-    if(q.get("spawnFlyby")==="1") triggerSpawn((fbd==="ltr"||fbd==="rtl")?fbd:undefined);
+    if(q.get("spawnFlyby")==="1") triggerSpawn((fbd==="ltr"||fbd==="rtl")?fbd:undefined,true);
     navigator.serviceWorker?.register("./service-worker.js").catch(()=>{});
   },[]);
-  // Keep the accepted observation available to the VIS row during a timeout or offline reload.
+  // Keep delivery timing out of the persistent cache. Wait for a visible
+  // frame after React commits, ignoring superseded and restored snapshots.
+  const pendingDisplay=useRef<{snapshot:OpsBoardWeather;delivery?:string;appliedZ:string}|null>(null);
+  useEffect(()=>{
+    const pending=pendingDisplay.current;
+    if(!pending||weather.rawMetar!==pending.snapshot.metar)return;
+    let id=requestAnimationFrame(()=>{id=requestAnimationFrame(()=>{
+      if(pendingDisplay.current!==pending||document.hidden)return;
+      pendingDisplay.current=null;
+      const {snapshot:data,delivery,appliedZ}=pending;
+      console.debug("KMEM WX display",{client:"Clock",delivery,appliedZ,displayZ:new Date().toISOString(),
+        generatedZ:data.workflowMetadata?.lastWorkflowTimestampZ||data.allFeedsUpdatedZ,
+        metarZ:data.metarObservedZ,atisZ:data.atisObservedZ,atis:data.atisReportIdentity});
+    });});
+    return ()=>cancelAnimationFrame(id);
+  },[weather]);
+  // Keep the accepted VIS and CEILING available during a timeout or offline reload.
   const [lastOpsReport,setLastOpsReport]=useState<Weather["currentOpsWeather"]>(null);
   // Weather refresh lifecycle — deliberately separate from the clock. One coordinator owns the
   // request, timeout, interval, wake listeners, supersession, cache, and unmount cleanup.
@@ -466,6 +483,8 @@ export default function Home() {
         // Render freshness against the synchronized display clock below.
         merged.windShearReport=advanceWindShear(prior.windShearReport??null,shearCandidate,shearNow);
         merged.windShearCandidate=shearCandidate;
+        pendingDisplay.current=result.opsSnapshot&&!rejectOps&&!result.retainedOps&&result.opsSnapshot!==retained
+          ?{snapshot:result.opsSnapshot,delivery:result.delivery,appliedZ:new Date().toISOString()}:null;
         commit(merged);
         if(result.opsSnapshot&&!rejectOps&&result.opsSnapshot!==retained){
           opsSnapshot=result.opsSnapshot;
@@ -710,16 +729,16 @@ export default function Home() {
     (obscuration.type!=="none"&&!fx.obscurationVicinity)||effPhenomena.some(code=>/^[+-]?TS/.test(code)));
   const rvr=feed!=="OFFLINE"&&weather.requestStatus!=="ERROR"&&!currentPresentation.simulated
     ?currentRvr(weather.rvrObservations,now.getTime()):[];
-  // Keep the operational category above freshness-gated for forecasts, lighting and flybys.
+  // Keep the stricter operational category above for forecasts and lighting.
   const displayedReport=!currentPresentation.simulated&&clock.source!=="PREVIEW"
     ?resolveReportedFlight(weather.currentOpsWeather??lastOpsReport,now.getTime(),weather):null;
   const reportedVisibility=displayedReport?.visibility;
   const displayCategory=displayedReport?.category??flightCat;
   const flightDisplayColor=flightCategoryDisplayColor(displayCategory);
   const fallbackReadingIsCurrent=currentPresentation.simulated||observedLightingWeather&&currentPresentation.condition!=="neutral";
-  const reportedCeiling=currentReadings.ceiling?.value;
-  const ceilingRestriction=restrictiveReading("ceiling",currentReadings.usesOps
-    ?reportedCeiling?.kind==="height"?reportedCeiling.feet:null
+  const reportedCeiling=displayedReport?.ceiling;
+  const ceilingRestriction=restrictiveReading("ceiling",displayedReport
+    ?reportedCeiling?.value.kind==="height"?reportedCeiling.value.feet:null
     :fallbackReadingIsCurrent&&["BKN","OVC","VV"].includes(effCoverage)?effBase:null);
   const visibilityRestriction=restrictiveReading("visibility",displayedReport
     ?reportedVisibility?.value??null
@@ -734,7 +753,9 @@ export default function Home() {
     available:!currentPresentation.simulated&&observationCurrent&&currentPresentation.condition!=="neutral"
   }, weather.tafFetchStatus==="OK"&&feed!=="OFFLINE"?forecastAlertRecords:[],CONFIG.timeZone);
   const { eligible: flybyAllowed, paused: flybyPaused } = flybyPolicy({
-    category: flightCat.cat, reducedMotion: reduced,
+    category: !displayedReport ? flightCat.cat : hasCurrentFlightSources(weather,now.getTime()) ? displayCategory.cat : "UNAVAILABLE",
+    automaticPassActive: !!activeFlyby && !activeFlyby.preview && debugFlybyEnabled !== true,
+    reducedMotion: reduced,
     currentAtis: weather.wxAlertSourceContext?.atisSourceIsCurrent === true,
     alerts: currentAlertSegments, windShear,
     lightning: { ...lightningDisplay, level: lightning.level },
@@ -842,7 +863,7 @@ export default function Home() {
               <div><span>FEELS LIKE</span><strong>{!modelMetricsAvailable ? "—" : weather.feelsLikeF}°F</strong></div>
               <div><span>HUMIDITY</span><strong>{!modelMetricsAvailable ? "—" : weather.humidity}%</strong></div>
               {currentReadings.dewPoint&&<div className="current-dew-point"><span>DEW PT</span><strong title={currentReadings.dewPoint.title}>{currentReadings.dewPoint.display}</strong></div>}
-              <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title}>{readout(currentReadings.usesOps ? currentReadings.ceiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNL",ceilingRestriction)}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} /></strong></div>
+              <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title??reportedCeiling?.title}>{readout(displayedReport ? reportedCeiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNL",ceilingRestriction)}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} /></strong></div>
             </div>
             {currentAlertSegments.map((alert,index)=>(
               <OperationalWarning key={index} kind="weather" placement={alert.scope} segments={[alert]} text={alert.text} tone={alert.colorClass.slice(6)}

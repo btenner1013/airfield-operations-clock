@@ -299,10 +299,11 @@ test('ATIS unlimited expires at its observation age and preserves other ATIS met
  for(const status of [{requestStatus:'ERROR'},{feedStatus:'OFFLINE'}]) assert.equal(read(papaCeiling,papaNow,status).ceiling,null);
 });
 
-test('explicitly reported unlimited sky remains evidence for the VIS category only after expiry',()=>{
+test('reported unlimited sky stays visible with its original observation time after expiry',()=>{
  const at=papaNow+5*3600000;
  for(const data of [papaCeiling,{...papaCeiling,atisSourceIsCurrent:false,atisFetchStatus:'WARN_LAST_GOOD'}]){
   assert.equal(reported(data,at).category.cat,'VFR');
+  assert.deepEqual(reported(data,at).ceiling,{value:{kind:'unlimited'},display:'UNL',title:'ATIS 2026-12-15T10:54:00.000Z'});
   assert.equal(read(data,at).ceiling,null);
   assert.equal(read(data,at).visibility,null);
   assert.equal(reported({...data,atisText:papaAtis('BKN///')},at).category.cat,'UNAVAILABLE');
@@ -384,7 +385,7 @@ test('page uses JSON readouts/category without changing enhanced METAR sky, feel
  assert.match(page,/currentReadings\.usesOps \? "CURRENT WEATHER"/);
  assert.equal((page.match(/<CurrentWeatherTrend /g)||[]).length,3);
  assert.match(page,/current-temperature[^\n]*currentReadings.temperature\?\.display/);
- assert.match(page,/current-ceiling[^\n]*currentReadings.ceiling\?\.display/);
+ assert.match(page,/current-ceiling[^\n]*reportedCeiling\?\.display/);
  assert.match(page,/resolveReportedFlight\(weather\.currentOpsWeather\?\?lastOpsReport,now\.getTime\(\),weather\)/);
  assert.match(page,/wind-vis-tag">VIS [^\n]*reportedVisibility\?\.display/);
  assert.match(page,/flight-cat-pill[^\n]*\{displayCategory\.cat\}/);
@@ -392,7 +393,7 @@ test('page uses JSON readouts/category without changing enhanced METAR sky, feel
  assert.doesNotMatch(readFileSync(new URL('../app/wind-compass.css',import.meta.url),'utf8'),/data-vis-last-known/);
  assert.match(page,/getFlightCategory\(currentReadings.visibility\?\.value/);
  assert.match(page,/buildFutureWxEvents\(eventTaf[^;]*category:flightCat\.cat/);
- assert.match(page,/flybyPolicy\(\{\s*category: flightCat\.cat/);
+ assert.match(page,/flybyPolicy\(\{\s*category: [^\n]*hasCurrentFlightSources\(weather,now.getTime\(\)\) \? displayCategory\.cat : "UNAVAILABLE"/);
  assert.match(page,/observedLightingWeather\?flightCat\.cat:"UNAVAILABLE"/);
  for(const label of ['FEELS LIKE','HUMIDITY']) assert.doesNotMatch(page.match(new RegExp('<div><span>'+label+'[\\s\\S]*?<\\/div>'))?.[0]||'',/CurrentWeatherTrend/);
  assert.doesNotMatch(page.slice(page.indexOf('className="forecast-card')),/CurrentWeatherTrend/);

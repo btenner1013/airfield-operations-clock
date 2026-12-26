@@ -56,10 +56,22 @@ test("honors reduced motion and current ATIS shear or microburst", () => {
   assert.deepEqual(policy({ windShear: { stale: true } }), allowed);
 });
 
-test("only a pause interrupts a pass; the normal scheduler keeps its cadence", () => {
+test("automatic passes stop on VFR loss and resume when valid VFR returns", () => {
+  for (const category of ["MVFR","IFR","LIFR","UNAVAILABLE"]) {
+    assert.deepEqual(policy({category,automaticPassActive:true}),hold);
+    assert.deepEqual(policy({category,automaticPassActive:false}),{eligible:false,paused:false});
+  }
+  assert.deepEqual(policy({automaticPassActive:true,reducedMotion:true}),hold);
+  assert.deepEqual(policy({automaticPassActive:true,alerts:[warning]}),hold);
+  assert.deepEqual(policy({automaticPassActive:true,alerts:[{...warning,scope:"forecast"}]}),allowed);
+  assert.deepEqual(policy({automaticPassActive:true}),allowed);
+});
+
+test("a pause interrupts a pass; the normal scheduler keeps its cadence", () => {
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(page, /\{activeFlyby && !flybyPaused && debugFlybyEnabled !== false && \(/);
   assert.match(page, /if \(debugFlybyEnabled === false \|\| flybyPaused\)/);
+  assert.match(page, /automaticPassActive: !!activeFlyby && !activeFlyby.preview && debugFlybyEnabled !== true/);
   assert.match(page, /if \(debugFlybyEnabled === true \|\| flybyAllowedRef\.current\) triggerSpawn\(\);/);
   assert.match(page, /else setFlybySlot\(slot => slot \+ 1\);/);
   assert.match(page, /\}, \[activeFlyby, debugFlybyEnabled, flybyPaused, triggerSpawn, flybySlot\]\);/);

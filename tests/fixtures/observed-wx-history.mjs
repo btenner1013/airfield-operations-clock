@@ -123,3 +123,21 @@ export const stormDay = [
   snapshot({ published: '23T12:05', letter: 'K', ages: [12, 12], wind: [180, 14],
     metar: report('23T11:54', '18014KT 10SM FEW013 BKN039 OVC050', 3900) }),
 ];
+
+// Dec 26 selected weather bodies from eda92270 → 63bf104e and c594410e → 5f51d2a8.
+export const golf = snapshot({
+  published: '26T08:52', letter: 'G', ages: [59, 59], metarStatus: 'WARN_SOURCE',
+  metar: report('26T07:54', '17007KT 10SM SCT250 03/M03 A3031'), wind: [170, 7],
+});
+export const hotel = snapshot({
+  published: '26T09:10', letter: 'H', ages: [16, 16], ceilingSource: 'NONE',
+  metar: report('26T08:54', '17008KT 10SM SCT250 03/M04 A3031'), wind: [170, 8],
+});
+export const gustyQuebec = snapshot({
+  published: '26T17:53', letter: 'Q', ages: [59, 59], metarStatus: 'WARN_SOURCE',
+  metar: report('26T16:54', '19015G25KT 10SM FEW048 BKN250 11/00 A3030', 25000), wind: [190, 15, 25],
+});
+export const romeo = snapshot({
+  published: '26T18:10', letter: 'R', ages: [16, 16],
+  metar: report('26T17:54', '20018G28KT 10SM SCT050 BKN250 12/02 A3026', 25000), wind: [200, 18, 28],
+});

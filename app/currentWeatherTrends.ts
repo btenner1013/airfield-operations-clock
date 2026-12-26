@@ -92,7 +92,9 @@ function confirmedMetarUnlimited(core:string|null):boolean {
   if(!core)return false;
   // Upstream null means either unlimited or missing. Never infer unlimited from
   // missing/malformed layers, even when another token happens to say CLR.
-  if(core.split(/\s+/).some(token=>/^(?:BKN|OVC|VV)/.test(token)||/^(?:FEW|SCT)/.test(token)&&!/^(?:FEW|SCT)\d{3}(?:CB|TCU)?$/.test(token))) return false;
+  if(core.split(/\s+/).some(token=>/^(?:BKN|OVC|VV)/.test(token)||
+    /^(?:FEW|SCT)/.test(token)&&!/^(?:FEW|SCT)\d{3}(?:CB|TCU)?$/.test(token)||
+    /^(?:CLR|SKC|NSC|NCD|CAVOK)/.test(token)&&!/^(?:CLR|SKC|NSC|NCD|CAVOK)$/.test(token))) return false;
   return parseAviationSky(core).ceilingUnlimited;
 }
 
@@ -142,7 +144,7 @@ export function normalizeCurrentOpsWeather(payload:unknown):CurrentOpsWeatherSna
     if(sources.ceiling==="ATIS"&&confirmedAtisUnlimited(data,atisBody)) {
       ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";
       if(ceilingSource&&!currentAtis)ceilingSource.rejected=true;
-    } else if(sources.ceiling==="NONE"&&data.metarCeilingFt==null&&data.atisCeilingFt==null&&
+    } else if((sources.ceiling==="METAR"||sources.ceiling==="NONE"&&data.atisCeilingFt==null)&&data.metarCeilingFt==null&&
         confirmedMetarUnlimited(matchingMetarBody(string(data.metar),timestamp(data.metarObservedZ)))) {
       ceilingValue={kind:"unlimited"};ceilingDisplay="UNL";ceilingSource=sourceEvidence(data,"METAR");
     }
@@ -184,10 +186,10 @@ function validReference(snapshot:CurrentOpsWeatherSnapshot):boolean {
   return elapsed>0&&elapsed<=3*3600000+60000;
 }
 
-/** The VIS row can show dated observations without promoting them to current weather. */
+/** VIS, CEILING and the category use the same dated, validated observation fields. */
 export function resolveReportedFlight(snapshot:CurrentOpsWeatherSnapshot|null|undefined,nowMs:number,
     legacy?:Pick<Weather,"source"|"rawMetar"|"metarObsIso">) {
-  let visibility:CurrentReading<number>|null=null,ceiling:CeilingReading|null=null;
+  let visibility:CurrentReading<number>|null=null,ceiling:CurrentReading<CeilingReading>|null=null;
   if(snapshot&&isCurrent(snapshot.updatedAt,nowMs,Infinity)) {
     const latest=Date.parse(snapshot.updatedAt!)+5*60000;
     const validTime=(time:string|null)=>isCurrent(time,nowMs,Infinity)&&Date.parse(time!)<=latest;
@@ -200,7 +202,10 @@ export function resolveReportedFlight(snapshot:CurrentOpsWeatherSnapshot|null|un
     } else if(retained&&validTime(retained.observedAt)&&Date.parse(retained.observedAt)<=Date.parse(snapshot.updatedAt!)) {
       visibility={value:retained.value,display:retained.display,title:`${retained.source} ${retained.observedAt}`};
     }
-    if(reported(snapshot.ceiling.source))ceiling=snapshot.ceiling.value;
+    const sky=snapshot.ceiling;
+    if(sky.value&&sky.display&&reported(sky.source)) {
+      ceiling={value:sky.value,display:sky.display,title:`${sky.source.source} ${sky.source.observedAt}`};
+    }
   } else if(!snapshot&&legacy?.source==="METAR") {
     // Older installations can have only the dated raw METAR. Never fill omissions in a selected snapshot from it.
     const observedAt=timestamp(legacy.metarObsIso);
@@ -210,13 +215,29 @@ export function resolveReportedFlight(snapshot:CurrentOpsWeatherSnapshot|null|un
       const token=body.match(/(?:^|\s)([PM]?(?:\d+ )?\d+(?:\/\d+)?)SM(?:\s|$)/)?.[1];
       const value=inRange(sky.visibilitySm,0,99),display=visibilityDisplay(value,token?token+" SM":null);
       if(value!==null&&display)visibility={value,display,title:"METAR "+observedAt};
-      if(sky.ceilingFt!==null)ceiling={kind:"height",feet:sky.ceilingFt};
-      else if(confirmedMetarUnlimited(body))ceiling={kind:"unlimited"};
+      const title="METAR "+observedAt;
+      if(sky.ceilingFt!==null)ceiling={value:{kind:"height",feet:sky.ceilingFt},
+        display:`${sky.ceilingCoverage} ${sky.ceilingFt.toLocaleString("en-US")} FT`,title};
+      else if(confirmedMetarUnlimited(body))ceiling={value:{kind:"unlimited"},display:"UNL",title};
     }
   }
-  const category=reportedFlightCategory(visibility?.value??null,ceiling?.kind==="height"?ceiling.feet:null,
-    ceiling?.kind==="unlimited",visibility?.display[0]);
-  return {visibility,category};
+  const category=reportedFlightCategory(visibility?.value??null,ceiling?.value.kind==="height"?ceiling.value.feet:null,
+    ceiling?.value.kind==="unlimited",visibility?.display[0]);
+  return {visibility,ceiling,category};
+}
+
+/** A pass needs both selected fields inside their own source lifetimes.
+ * Do not promote a saved report or visibilityLastKnown, or apply the shorter
+ * trend/operational windows to a decorative aircraft. */
+export function hasCurrentFlightSources(weather:Weather,nowMs:number):boolean {
+  if(weather.requestStatus==="ERROR"||weather.feedStatus==="OFFLINE"||weather.wxAlertSourceContext?.retained)return false;
+  const snapshot=weather.currentOpsWeather;
+  if(snapshot===undefined)return weather.source==="METAR"&&["OK","WARN_SOURCE"].includes(weather.metarFetchStatus)&&
+    isCurrent(weather.metarObsIso,nowMs,SOURCE_MAX_AGE_MINUTES.METAR);
+  if(!snapshot||!isCurrent(snapshot.updatedAt,nowMs,Infinity))return false;
+  return [snapshot.visibility,snapshot.ceiling].every(metric=>metric.value!==null&&!!metric.display&&
+    usableSource(metric.source,snapshot.updatedAt!,nowMs)&&
+    (metric.source.source!=="ATIS"||weather.wxAlertSourceContext?.atisSourceIsCurrent===true));
 }
 
 /** Recheck generation and each selected observation on every render, including after sleep. */

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { selectOpsWeatherSnapshot, restoreOpsWeatherSnapshot } from '../app/opsWeatherFeed.ts';
 import { resolveCurrentWind, resolveCurrentWindDisplay } from '../app/currentWind.ts';
-import { normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveReportedFlight } from '../app/currentWeatherTrends.ts';
+import { hasCurrentFlightSources, normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveReportedFlight } from '../app/currentWeatherTrends.ts';
+import { flybyPolicy } from '../app/flyby.ts';
 import { classifyPublishedMetarFreshness } from '../app/weatherRefresh.ts';
 import { resolveOperationalWeather } from '../app/aviationWeatherPriority.ts';
 import { observedSceneWeather } from '../app/observedSceneWeather.ts';
@@ -10,7 +11,7 @@ import { resolveWeatherAlertPlacement } from '../app/weatherAlertPlacement.ts';
 import { currentRvr, readRvrObservations } from '../app/runwayVisualRange.ts';
 import {
   drizzle, papaSplit, papaRecovered, delayedAtis, calmWind, observedMvfr, tango,
-  freshVisibility, fallbackVisibility, retainedVisibility, delayedMetar, midnight, stormDay,
+  freshVisibility, fallbackVisibility, retainedVisibility, delayedMetar, midnight, stormDay, golf, hotel, gustyQuebec, romeo,
 } from './fixtures/observed-wx-history.mjs';
 
 // Each observation enters through the same snapshot validator as a live refresh.
@@ -172,4 +173,78 @@ test('Dec 23 Alpha to Kilo changes observed MVFR and G20 to VFR and steady wind'
   assert.deepEqual([before.reported.category.cat, before.windText], ['MVFR', '190 @ 08 G20']);
   assert.deepEqual([after.reported.category.cat, after.windText], ['VFR', '180 @ 14']);
   assert.equal(after.current.ceiling.display, '3,900 FT');
+});
+
+test('Dec 26 09:04Z keeps the reported 07:54Z Golf ceiling beyond trend expiry, then accepts Hotel', () => {
+  const old = replay(golf, '26T09:04');
+  assert.deepEqual(old.reported.ceiling, {
+    value: {kind: 'unlimited'}, display: 'UNL', title: 'ATIS 2026-12-26T07:54:00.000Z',
+  });
+  assert.equal(old.reported.category.cat, 'VFR');
+  assert.equal(old.reported.visibility.display, '10 SM');
+  assert.equal(old.current.ceiling, null);
+  assert.equal(old.current.trends.ceiling, null);
+  assert.equal(old.metar.state, 'STALE');
+  assert.equal(hasCurrentFlightSources(old.weather, old.now), true);
+  const recovered = replay(hotel, '26T09:11', golf);
+  assert.equal(recovered.reported.ceiling.display, 'UNL');
+  assert.equal(recovered.reported.ceiling.title, 'METAR 2026-12-26T08:54:00.000Z');
+  assert.equal(recovered.current.ceiling.display, 'UNL');
+  assert.equal(recovered.metar.state, 'CURRENT');
+});
+
+test('aged clear and non-ceiling layers need positive evidence from the selected weather body', () => {
+  for (const [source, data, key] of [['METAR', hotel, 'metar'], ['ATIS', golf, 'atisText']]) {
+    for (const sky of ['SKC','CLR','FEW019','SCT250','FEW030 SCT190','','FEW///','SCT///','CLR///','SKC///','VV///','FEW019 BKN///']) {
+      const row = replay({...data,[key]:data[key].replace('SCT250',sky)},'26T17:00');
+      const valid = !!sky && !sky.includes('/');
+      assert.equal(row.reported.ceiling?.display ?? null, valid ? 'UNL' : null, source + ' ' + sky);
+      assert.equal(row.reported.category.cat, valid ? 'VFR' : 'UNAVAILABLE');
+      assert.equal(hasCurrentFlightSources(row.weather, row.now), false);
+    }
+  }
+});
+
+test('Dec 26 18:10Z ATIS Quebec is valid for a VFR pass even though strict visibility has expired', () => {
+  const row = replay(gustyQuebec, '26T18:10');
+  assert.deepEqual([row.reported.category.cat,row.reported.visibility.display,row.reported.ceiling.display,row.windText],
+    ['VFR','10 SM','25,000 FT','190 @ 15 G25']);
+  assert.equal(row.current.visibility, null);
+  assert.equal(row.current.trends.visibility, null);
+  const eligible = (weather, at) => flybyPolicy({
+    category:hasCurrentFlightSources(weather, at) ? resolveReportedFlight(weather.currentOpsWeather, at).category.cat : 'UNAVAILABLE',
+    currentAtis:true, reducedMotion:false, alerts:[], windShear:null,
+    lightning:{level:'none',sourceTime:null,isStale:false,isUnavailable:false},
+  }).eligible;
+  assert.equal(eligible(row.weather,row.now), true);
+  const expiry = Date.parse('2026-12-26T18:24Z');
+  assert.equal(eligible(row.weather,expiry-1), true);
+  assert.equal(eligible(row.weather,expiry), false);
+  assert.equal(resolveReportedFlight(row.weather.currentOpsWeather,expiry).ceiling.display, '25,000 FT');
+  const fresh = replay(romeo,'26T18:25',gustyQuebec);
+  assert.equal(eligible(fresh.weather,fresh.now), true);
+  assert.equal(fresh.current.visibility.display,'10 SM');
+  for (const change of [{feedStatus:'OFFLINE'},{requestStatus:'ERROR'},{currentOpsWeather:null},
+    {wxAlertSourceContext:{retained:true,atisSourceIsCurrent:true}},{wxAlertSourceContext:{}}]) {
+    assert.equal(eligible({...row.weather,...change},row.now),false);
+  }
+  for (const change of [{atisAgeMinutes:90},{atisFetchStatus:'STALE_SOURCE'},{atisSourceIsCurrent:false},
+    {lastKnownGoodUsed:{atis:true}},{atisFetchStatus:'USED_LAST_GOOD'},{atisVisibilitySm:2},
+    {visibilitySm:3,atisVisibilitySm:3,visibilityDisplay:'3 SM'},{ceilingFt:900,ceilingDisplay:'900 FT',atisCeilingFt:900}]) {
+    assert.equal(eligible(replay({...gustyQuebec,...change},'26T18:10').weather,row.now),false,JSON.stringify(change));
+  }
+});
+
+test('a mixed VFR pair expires with its first source, and a VIS fallback cannot qualify', () => {
+  for (const key of ['visibility','ceiling']) {
+    const data = {...gustyQuebec,obsSource:'MIXED',obsFieldSources:{...gustyQuebec.obsFieldSources,[key]:'METAR'}};
+    const row = replay(data,'26T18:08');
+    const expiry = Date.parse('2026-12-26T18:09Z');
+    assert.equal(hasCurrentFlightSources(row.weather,expiry-1),true);
+    assert.equal(hasCurrentFlightSources(row.weather,expiry),false);
+    assert.equal(resolveReportedFlight(row.weather.currentOpsWeather,expiry).category.cat,'VFR');
+  }
+  const fallback=replay(retainedVisibility,'18T03:04');
+  assert.equal(fallback.reported.category.cat,'VFR');
+  assert.equal(hasCurrentFlightSources(fallback.weather,fallback.now),false);
 });

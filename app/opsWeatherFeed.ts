@@ -68,11 +68,20 @@ export function restoreOpsWeatherSnapshot(raw:string|null, nowMs=Date.now()):Ops
 }
 
 async function fetchOps(url:string, cacheKey:string, signal:AbortSignal):Promise<OpsBoardWeather> {
-  const response=await fetch(`${url}?v=${cacheKey}`,{cache:"no-store",signal});
-  if(!response.ok)throw new Error(`FEED HTTP ${response.status}`);
-  const data:unknown=await response.json();
-  if(!isOpsBoardWeather(data))throw new Error("MALFORMED FEED");
-  return data;
+  const startZ=new Date().toISOString(),delivery=url===WEATHER_REPOSITORY_URL?"repository":"pages";
+  try {
+    const response=await fetch(`${url}?v=${cacheKey}`,{cache:"no-store",signal});
+    if(!response.ok)throw new Error(`FEED HTTP ${response.status}`);
+    const data:unknown=await response.json();
+    if(!isOpsBoardWeather(data))throw new Error("MALFORMED FEED");
+    console.debug("KMEM WX fetch",{client:"Clock",delivery,startZ,endZ:new Date().toISOString(),
+      generatedZ:data.workflowMetadata?.lastWorkflowTimestampZ||data.allFeedsUpdatedZ,
+      metarZ:data.metarObservedZ,atisZ:data.atisObservedZ,atis:data.atisReportIdentity});
+    return data;
+  } catch(error) {
+    console.debug("KMEM WX fetch failed",{client:"Clock",delivery,startZ,endZ:new Date().toISOString()});
+    throw error;
+  }
 }
 
 function publicationTime(data:OpsBoardWeather) {
