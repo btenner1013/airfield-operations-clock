@@ -3,6 +3,7 @@ import { parseStructuredTaf } from "./aviationWeatherPriority.ts";
 import { parseTafTimes, tafRevisionRank, withOptionalWeatherDeadline } from "./weatherRefresh.ts";
 import { futureWxTaf, retainPriorFutureWxTaf } from "./tafHandoff.ts";
 import { OPS_CURRENT_JSON_MAX_AGE_MINUTES } from "./currentWeatherTrends.ts";
+import { selectRunwayOperations } from "./runwayOperations.ts";
 
 export type OpsBoardWeather = {
   metar?:string;
@@ -147,7 +148,8 @@ export function selectOpsWeatherSources(pages:OpsBoardWeather|null,repo:OpsBoard
   const priorFutureWxTaf=taf?.timeline&&Date.parse(taf.timeline.validStartIso)>nowMs
     ?retainPriorFutureWxTaf(futureWxTaf(taf.raw,taf.times.issueIso),
       forecasts.slice(1).map(f=>futureWxTaf(f.raw,f.times.issueIso))):null;
-  return {pages,downloaded,snapshot,ops,taf,priorFutureWxTaf,retainedOps,feedReached:!!(downloaded||legacy)};
+  const runwayOperations=selectRunwayOperations(ops,livePages,validRepo,nowMs);
+  return {pages,downloaded,snapshot,ops,runwayOperations,taf,priorFutureWxTaf,retainedOps,feedReached:!!(downloaded||legacy)};
 }
 
 export async function readOpsWeatherFeeds(pagesUrl:string,signal?:AbortSignal,readRetained?:()=>OpsBoardWeather|null) {

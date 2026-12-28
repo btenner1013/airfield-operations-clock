@@ -112,6 +112,28 @@ test("Pages remains available when GitHub is throttled, behind, or missing requi
   }
 });
 
+test("runway closures use the latest valid acquisition independently from weather and Pages publication order",()=>{
+  const notice={text:"RY 18R CLOSED",effectiveStart:"202612051215",effectiveEnd:"202612051400"};
+  const newer={...laggingWeather,milNotamUpdatedZ:"2026-12-05T13:00:00Z",runwayClosureNotams:[notice]};
+  const selected=(pages,repo)=>{
+    const update=selectOpsWeatherSources(pages,repo,null,replayNow);
+    const ops=resolveRunwayOperations(update.runwayOperations,replayNow);
+    assert.equal(ops.atisLetter,"O");
+    return ops.runways.find(row=>row.id==="18R/36L");
+  };
+  for(const [pages,repo] of [[repositoryWeather,newer],[newer,repositoryWeather]]) {
+    assert.equal(selected(pages,repo).state,"closed");
+  }
+  assert.equal(selected(null,{...repositoryWeather,runwayClosureNotams:[notice]}).state,"closed");
+  const clear={...repositoryWeather,milNotamUpdatedZ:"2026-12-05T13:03:00Z"};
+  for(const [pages,repo] of [[clear,newer],[newer,clear]]) assert.equal(selected(pages,repo).state,"active");
+  for(const patch of [{runwayClosureNotams:null},{milNotamFetchStatus:"ERROR"},{milNotamSource:"FALLBACK"},
+      {milNotamRawStatus:"FAILED"},{runwayClosureNotamCount:1},
+      {milNotamUpdatedZ:"2026-12-05T14:30:00Z"}]) assert.equal(selected(newer,{...clear,...patch}).state,"closed");
+  assert.equal(selected(repositoryWeather,{...newer,obsFieldSources:null}).state,"active");
+  assert.equal(selected({...newer,obsFieldSources:null},repositoryWeather).state,"active");
+});
+
 const updatedTaf="TAF AMD KMEM 051259Z 0513/0618 18015G25KT P6SM BKN035";
 const forecastUpdate={...laggingWeather,taf:updatedTaf,wxPrimaryAlert:{code:"GUST",sources:["TAF"]}};
 

@@ -241,3 +241,95 @@ test("plain-language ATIS closure applies without a corresponding NOTAM", () => 
   assert.equal(r.state,"closed");
   assert.deepEqual(r.closureSources,["ATIS"]);
 });
+
+test("Dec 28 Bravo and Delta with NOTAM 12/335 withhold 36L until the applicable closure ends", () => {
+  // Runway fields from Ops Board 1d04db48 and bc603645. The ATIS assignments themselves are left intact.
+  const bravo = {
+    ...feed, atisReportedArrRunways: "36L / 36R / 27", atisReportedLetter: "B", atisReportIdentity: "B:1854Z",
+    atisObservedZ: "2026-12-28T18:54:00Z", milNotamUpdatedZ: "2026-12-28 19:46:06Z",
+    atisText: "MEM ATIS INFO B 1854Z. SIMUL VISUAL APCHS IN USE RY 36L, 36R, 27. DEPG RWYS 36C, 36R, 27. NOTICE TO AIRMEN. RWY 18R, 36L CLSD.",
+    runwayClosureNotams: [{ number:"12/335", text:"RWY 18R/36L CLSD", effectiveStart:"202612281400", effectiveEnd:"202612282030" }],
+  };
+  const delta = {
+    ...bravo, atisReportedDepRunways:"36L / 36C / 36R / 27", atisReportedClosedRunways:"NONE",
+    atisReportedLetter:"D", atisReportIdentity:"D:1954Z", atisObservedZ:"2026-12-28T19:54:00Z", milNotamUpdatedZ:"2026-12-28 19:56:52Z",
+    atisText:"MEM ATIS INFO D 1954Z. SIMUL VISUAL APCHS IN USE RY 36L, 36R, 27. SIMUL DEPS IN USE RY 36L 36C 36R, DEPG RWYS 27. NOTICE TO AIRMEN. RY 36L, 36C ALS OTS.",
+  };
+  const expiry = Date.parse("2026-12-28T20:30:00Z");
+  for (const [payload, time, sources] of [
+    [bravo, Date.parse("2026-12-28T19:51Z"), ["ATIS","NOTAM"]],
+    [delta, Date.parse("2026-12-28T19:59Z"), ["NOTAM"]],
+    [delta, expiry - 1, ["NOTAM"]], [bravo, expiry, ["ATIS"]],
+  ]) {
+    const ops = resolve(payload, time);
+    const pair = strip(ops,"18R/36L");
+    assert.deepEqual(pair.closureSources,sources);
+    assert.deepEqual(pair.arrivals,[]);
+    assert.deepEqual(pair.departures,[]);
+    assert.deepEqual(strip(ops,"18L/36R").arrivals,["36R"]);
+    assert.deepEqual(strip(ops,"09/27").departures,["27"]);
+  }
+  const expired = strip(resolve(delta,expiry),"18R/36L");
+  assert.deepEqual(expired.arrivals,["36L"]);
+  assert.deepEqual(expired.departures,["36L"]);
+  const retained = { atisSourceIsCurrent:false, atisFetchStatus:"USED_LAST_GOOD", closedRunways:"18R / 36L" };
+  for (const [report, state] of [[bravo,"closed"],[delta,"active"]]) {
+    const ops = resolve({...report,...retained},expiry);
+    assert.equal(ops.atisLastKnown,true);
+    assert.equal(strip(ops,"18R/36L").state,state);
+  }
+});
+
+const assigned = { ...feed, atisReportedClosedRunways: "NONE", atisReportedArrRunways: "36L / 36R", atisReportedDepRunways: "18R / 27" };
+const closure = { ...feed.runwayClosureNotams[0], number:"12/335" };
+test("closure spellings, reciprocal ends, separate clauses and NOTAM window aliases", () => {
+  for (const notice of [
+    { text:"RY 18R CLSD" }, { text:"RWY 18R/36L CLOSED" }, { rawText:"RUNWAY 36L CLOSED" },
+    { displayText:"RWYS 18R AND 36L CLSD" }, { fullText:"RYS 18R, 36L CLSD" },
+  ]) {
+    const pair = strip(resolve({ ...assigned, runwayClosureNotams:[{...notice,start:"2610161300",validTo:"2610161930Z"}] }),"18R/36L");
+    assert.equal(pair.state,"closed");
+    assert.deepEqual(pair.arrivals,[]);
+    assert.deepEqual(pair.departures,[]);
+  }
+  const multiple = resolve({...assigned,runwayClosureNotams:[{...closure,text:"RWY 18R CLSD. RY 9 CLOSED."}]});
+  assert.equal(strip(multiple,"09/27").state,"closed");
+  assert.equal(strip(multiple,"18R/36L").state,"closed");
+  assert.equal(strip(multiple,"18L/36R").state,"active");
+});
+
+test("cancellation and replacement targets are scoped to the acquired bundle and preserve other active notices", () => {
+  const notice = { ...assigned, runwayClosureNotams:[closure] };
+  for (const cancel of [{ action:"C", cancelsNotam:"12/335" }, {action:"R", replacesNotam:"12/335"}, "12/336 NOTAMC 12/335"]) {
+    assert.equal(strip(resolve({...notice,milNotams:[cancel]}),"18R/36L").state,"active");
+  }
+  assert.equal(strip(resolve({...notice,milNotams:["NOTAMC 12/334"]}),"18R/36L").state,"closed");
+  const replacement = { ...closure, number:"M0031/26", text:"M0031/26 NOTAMR M30/26. RWY 09 CLOSED" };
+  const ops = resolve({...assigned,runwayClosureNotams:[{...closure,number:"M0030/26"},replacement]});
+  assert.equal(strip(ops,"18R/36L").state,"active");
+  assert.equal(strip(ops,"09/27").state,"closed");
+  assert.equal(strip(resolve({...notice,atisReportedClosedRunways:"36L",milNotams:["NOTAMC 12/335"]}),"18R/36L").state,"closed");
+});
+
+test("older acquisition cannot erase or resurrect closures, even after an error or cache restore", () => {
+  const active = normalizeRunwayOperations(assigned);
+  const clear = normalizeRunwayOperations({...assigned,runwayClosureNotams:[],milNotamUpdatedZ:"2026-10-16T14:59:00Z"});
+  const regression = normalizeRunwayOperations({...assigned,atisReportedLetter:"S",atisObservedZ:"2026-10-16T14:58:00Z",
+    runwayClosureNotams:[],milNotamUpdatedZ:"2026-10-16T14:49:00Z"});
+  const merged = mergeRunwayOperations(active,regression,now);
+  assert.equal(merged.atisLetter,"S");
+  assert.equal(merged.notamAcquiredAt,active.notamAcquiredAt);
+  assert.equal(strip(resolveRunwayOperations(merged,now),"18R/36L").state,"closed");
+  for (const partial of [[],[{text:"unavailable"}],[{...closure,effectiveEnd:"202602301000"}]]) {
+    const invalid = normalizeRunwayOperations({...assigned,runwayClosureNotams:partial,
+      milNotamFetchStatus:partial.length?"OK":"ERROR",milNotamUpdatedZ:"2026-10-16T15:00:00Z"});
+    const failed = mergeRunwayOperations(active,invalid,now);
+    for (const prior of [failed,restoreRunwayOperations(active,now)]) {
+      const stale = mergeRunwayOperations(prior,regression,now);
+      assert.equal(strip(resolveRunwayOperations(stale,now),"18R/36L").state,"unknown");
+      const restored = mergeRunwayOperations(stale,clear,now);
+      assert.equal(strip(resolveRunwayOperations(restored,now),"18R/36L").state,"active");
+    }
+  }
+  assert.equal(strip(resolveRunwayOperations(mergeRunwayOperations(clear,active,now),now),"18R/36L").state,"active");
+});

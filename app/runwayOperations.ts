@@ -110,18 +110,85 @@ function explicitAtisRunwayStates(data: Record<string, unknown>, observedAt: str
   return { opened: declared("OPEN|REOPENED"), closed: declared("CLSD|CLOSED") };
 }
 
+type RunwayNotams = Pick<RunwayOperationsSnapshot, "closures" | "notamAcquiredAt" | "notamFetchStatus" | "notamSource">;
+
+// Match the publisher's local and series identifiers, including unpadded forms.
+function notamId(value: unknown): string | null {
+  const match = string(value)?.toUpperCase().match(/\b([A-Z])\s*(\d{1,4})\s*\/\s*(\d{2})\b|\b(\d{1,2})\s*\/\s*(\d{3})\b/);
+  if (!match) return null;
+  return match[1] ? match[1] + match[2].padStart(4, "0") + "/" + match[3] : match[4].padStart(2, "0") + "/" + match[5];
+}
+
+const actionTargets = ["cancelsNotam", "cancelledNotam", "canceledNotam", "cancellationTarget", "cancelTarget",
+  "replacesNotam", "replacedNotam", "replacementTarget", "replaceTarget", "previousNotam"];
+function noticeText(record: Record<string, unknown>): string {
+  return [record.text, record.rawText, record.displayText, record.fullText, record.notamText,
+    record.message, record.body, record.plainLanguage, record.description].map(string).join(" ");
+}
+
+// NOTAMC and NOTAMR may be in a different list from the original closure.
+// Never apply an action across two independently acquired bundles.
+function inactiveNotams(data: Record<string, unknown>) {
+  const targets = new Set<string>(), cancellations = new Set<unknown>();
+  for (const group of [data, data.notamData, data.faa, data.nms, data.daip]) {
+    for (const [key, records] of Object.entries(object(group))) {
+      if (!Array.isArray(records) || !/(?:notams|^items)$/i.test(key)) continue;
+      for (const item of records) {
+        const record = object(item);
+        const text = string(item) || noticeText(record);
+        const action = string(record.notamType || record.action || record.operation);
+        if (/^(?:C|NOTAMC|CANCEL|CANCELED|CANCELLED|CANCELLATION)$/i.test(action || "") || /\bNOTAM\s*C\b/i.test(text)) cancellations.add(item);
+        const raw = text.match(/\bNOTAM\s*[CR]\b\s*(?:OF\s+)?([A-Z]\s*\d{1,4}\s*\/\s*\d{2}|\d{1,2}\s*\/\s*\d{3})\b/i);
+        const target = actionTargets.map(field => notamId(record[field])).find(Boolean) || notamId(raw?.[1]);
+        if (target) targets.add(target);
+      }
+    }
+  }
+  return { targets, cancellations };
+}
+
+function effectiveTime(value: unknown): string | null {
+  const compact = string(value)?.match(/^(\d{10}|\d{12})Z?(?:\s*EST)?$/i);
+  if (!compact) return timestamp(value);
+  const digits = compact[1].length === 10 ? "20" + compact[1] : compact[1];
+  const iso = timestamp(digits);
+  return iso?.slice(0, 16).replace(/\D/g, "") === digits ? iso : null;
+}
+
+function runwayNotams(payload: unknown): RunwayNotams {
+  const data = object(payload), records = data.runwayClosureNotams;
+  const { targets, cancellations } = inactiveNotams(data);
+  const closures: RunwayClosure[] = [];
+  let valid = Array.isArray(records) &&
+    (data.runwayClosureNotamCount == null || data.runwayClosureNotamCount === records.length) &&
+    (data.milNotamRawStatus == null || string(data.milNotamRawStatus)?.toUpperCase() === "SUCCESS");
+  for (const item of Array.isArray(records) ? records : []) {
+    const record = object(item);
+    const id = notamId(record.number || record.id || record.notamNumber || record.accountId || record.notamId);
+    if (cancellations.has(item) || (id && targets.has(id))) continue;
+    // Only runway closure clauses, never equipment or taxiway references.
+    const clauses = noticeText(record).matchAll(/\b(?:RYS?|RWYS?|RUNWAYS?)\s+((?:18[CLR]|36[CLR]|0?9|27)(?:(?:\s*(?:[/,]|\bAND\b)\s*|\s+)(?:18[CLR]|36[CLR]|0?9|27))*)\s+(?:CLSD|CLOSED)\b/gi);
+    const ends = normalizeRunwayEnds(Array.from(clauses, match => match[1]));
+    if (!ends.length) { valid = false; continue; }
+    const start = effectiveTime(record.effectiveStart || record.start || record.validFrom || record.effectiveFrom);
+    const end = effectiveTime(record.effectiveEnd || record.end || record.validTo || record.effectiveTo);
+    const bounded = start && end && start < end;
+    if (!bounded) valid = false;
+    closures.push({ ends, effectiveStart: bounded ? start : null, effectiveEnd: bounded ? end : null });
+  }
+  return {
+    closures, notamAcquiredAt: timestamp(data.milNotamUpdatedZ),
+    notamFetchStatus: valid ? string(data.milNotamFetchStatus) : null,
+    notamSource: string(data.milNotamSource),
+  };
+}
+
 export function normalizeRunwayOperations(payload: unknown, notamPayload: unknown = payload): RunwayOperationsSnapshot {
   const data = object(payload);
-  const notams = object(notamPayload);
   const lastGood = object(data.lastKnownGoodUsed);
   const fields = ATIS_FIELDS.map(key => Object.hasOwn(data, key) ? reportedRunwayEnds(data[key]) : null);
   const observedAt = timestamp(data.atisObservedZ), status = string(data.atisFetchStatus), source = string(data.atisSelectedSource);
   const explicit = explicitAtisRunwayStates(data, observedAt);
-  // Only a structurally reported set can confirm that no NOTAM closures remain.
-  const notamPayloadValid = Array.isArray(notams.runwayClosureNotams) && notams.runwayClosureNotams.every(value => {
-    const record = object(value);
-    return !!(string(record.text) || string(record.rawText));
-  });
   return {
     arrivals: fields[0] || [],
     departures: fields[1] || [],
@@ -134,17 +201,7 @@ export function normalizeRunwayOperations(payload: unknown, notamPayload: unknow
     atisSource: source,
     // Freshness flags affect the label, not whether reported operations survive.
     atisSourceRejected: data.atisSourceIsCurrent === false || lastGood.atis === true,
-    closures: (Array.isArray(notams.runwayClosureNotams) ? notams.runwayClosureNotams : []).flatMap(value => {
-      const record = object(value);
-      const text = string(record.text) || string(record.rawText) || "";
-      // Scope to the runway clause, never taxiway or equipment closure references.
-      const clause = text.toUpperCase().match(/\bRWY\s+((?:(?:18[CLR]|36[CLR]|0?9|27)\b[\s/,]*)+)CLSD\b/);
-      const ends = clause ? normalizeRunwayEnds(clause[1]) : [];
-      return ends.length ? [{ ends, effectiveStart: timestamp(record.effectiveStart), effectiveEnd: timestamp(record.effectiveEnd) }] : [];
-    }),
-    notamAcquiredAt: timestamp(notams.milNotamUpdatedZ),
-    notamFetchStatus: notamPayloadValid ? string(notams.milNotamFetchStatus) : null,
-    notamSource: string(notams.milNotamSource),
+    ...runwayNotams(notamPayload),
   };
 }
 
@@ -152,6 +209,26 @@ function current(time: string | null, status: string | null, source: string | nu
   if (status?.toUpperCase() !== "OK" || !source || /CACHE|STALE|LAST.?KNOWN|FALLBACK/i.test(source)) return false;
   const age = time ? (now - Date.parse(time)) / 60000 : NaN;
   return Number.isFinite(age) && age >= -5 && age <= maxMinutes;
+}
+
+function currentNotams(bundle: RunwayNotams, now: number): boolean {
+  return current(bundle.notamAcquiredAt, bundle.notamFetchStatus, bundle.notamSource, now, NOTAM_OPERATIONS_CURRENT_MINUTES);
+}
+
+function possibleClosures(a: RunwayNotams | null | undefined, b: RunwayNotams): RunwayClosure[] {
+  return [...new Map([...(a?.closures || []), ...b.closures].map(closure => [JSON.stringify(closure), closure])).values()];
+}
+
+/** Compare the independent NOTAM acquisition, never the weather publication time. */
+export function selectRunwayOperations(ops: unknown, pages: unknown, validRepo: unknown, now: number): RunwayOperationsSnapshot {
+  const primary = normalizeRunwayOperations(ops, pages);
+  if (!validRepo) return primary;
+  const repo = runwayNotams(validRepo);
+  const pagesOK = currentNotams(primary, now), repoOK = currentNotams(repo, now);
+  if (repoOK && (!pagesOK || repo.notamAcquiredAt! > primary.notamAcquiredAt!)) return { ...primary, ...repo };
+  if (pagesOK) return primary;
+  // Neither feed is trusted to reopen a runway. Carry only possible conflicts.
+  return { ...primary, closures: possibleClosures(primary, repo), notamFetchStatus: "UNCONFIRMED" };
 }
 
 function validEndArray(value: unknown): value is RunwayEnd[] {
@@ -175,12 +252,17 @@ export function mergeRunwayOperations(previous: RunwayOperationsSnapshot | null 
   if (!previous && !incoming) return null;
   const priorValid = usableAtis(previous, now), nextValid = feedReached && acceptAtis && usableAtis(incoming, now);
   let base = incoming || normalizeRunwayOperations(null);
-  if (!feedReached || !current(base.notamAcquiredAt, base.notamFetchStatus, base.notamSource, now, NOTAM_OPERATIONS_CURRENT_MINUTES)) {
+  if (!feedReached || !currentNotams(base, now)) {
     // A failed/unconfirmed NOTAM response cannot silently reopen a conflicting
     // runway. Keep possible closures until a current source replaces the set.
-    const closures = [...new Map([...(previous?.closures || []), ...base.closures].map(closure => [JSON.stringify(closure), closure])).values()];
-    base = { ...base, closures, notamAcquiredAt: base.notamAcquiredAt || previous?.notamAcquiredAt || null,
-      notamSource: base.notamSource || previous?.notamSource || null, notamFetchStatus: "UNCONFIRMED" };
+    base = { ...base, closures: possibleClosures(previous, base), notamAcquiredAt: previous?.notamAcquiredAt ?? null,
+      notamSource: previous?.notamSource ?? null, notamFetchStatus: "UNCONFIRMED" };
+  } else if (previous?.notamAcquiredAt && Date.parse(previous.notamAcquiredAt) <= now + 5 * 60000 &&
+      Date.parse(previous.notamAcquiredAt) > Date.parse(base.notamAcquiredAt!)) {
+    // A lagging refresh may advance ATIS while regressing the closure list.
+    // Keep the newer bundle's own age and status, even after a cache restore.
+    base = { ...base, closures: previous.closures, notamAcquiredAt: previous.notamAcquiredAt,
+      notamSource: previous.notamSource, notamFetchStatus: previous.notamFetchStatus };
   }
   if (nextValid && (!priorValid || Date.parse(incoming.atisObservedAt!) >= Date.parse(previous.atisObservedAt!))) return base;
   if (!priorValid) return feedReached && acceptAtis ? base : { ...base, atisReportValid: false };
@@ -222,7 +304,7 @@ export function resolveRunwayOperations(snapshot: RunwayOperationsSnapshot | nul
   const nowMs = now instanceof Date ? now.getTime() : now;
   const atisAvailable = usableAtis(data, nowMs);
   const atisCurrent = atisAvailable && !data.atisSourceRejected && current(data.atisObservedAt, data.atisFetchStatus, data.atisSource, nowMs, ATIS_OPERATIONS_CURRENT_MINUTES);
-  const notamsCurrent = current(data.notamAcquiredAt, data.notamFetchStatus, data.notamSource, nowMs, NOTAM_OPERATIONS_CURRENT_MINUTES);
+  const notamsCurrent = currentNotams(data, nowMs);
   const runways = MEM_RUNWAYS.map(({ id, ends }): ResolvedRunway => {
     const belongs = (end: RunwayEnd) => (ends as readonly RunwayEnd[]).includes(end);
     const atisClosed = atisAvailable && data.closed.some(belongs);

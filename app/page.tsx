@@ -30,7 +30,7 @@ import { isLastKnownWind, parseStandardWind, resolveCurrentWind, type CurrentWin
 import WindInstrument from "./WindInstrument";
 import SceneryWindsock from "./SceneryWindsock";
 import RunwayPlacement from "./RunwayPlacement";
-import { markRunwayOperationsLastKnown, normalizeRunwayOperations } from "./runwayOperations";
+import { markRunwayOperationsLastKnown } from "./runwayOperations";
 import WeatherIcon, { WindDetailLabel, WindSymbol, squallPrecipitationCodes } from "./WeatherIcon";
 import FutureWxCard from "./FutureWxCard";
 import { futureWxTaf, futureWxTimeline } from "./tafHandoff";
@@ -235,7 +235,7 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
   });
   const windValid=currentWind!==null;
   const healthy=feedReached&&!retainedOps&&metarValid&&tafValid&&metarFetchStatus==="OK"&&tafFetchStatus==="OK";
-  const runwayOperations=normalizeRunwayOperations(ops,pages);
+  const runwayOperations=feedResult.value.runwayOperations;
   const weather:Weather={
     ...model,
     rvrObservations:readRvrObservations(ops),currentOpsWeather:normalizeCurrentOpsWeather(ops),
@@ -264,7 +264,7 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
     lastRefreshAttemptIso:null,lastRefreshSuccessIso:null,feedError:feedReached?(healthy?null:"UPSTREAM DEGRADED"):feedError,
   };
   // Keep forecast alerts tied to the selected issue, independently of the
-  // observation snapshot and the Pages-only bird and NOTAM feeds.
+  // observation snapshot, runway closures and Pages-only bird feed.
   const forecastFeed=tafValid&&tafFetchStatus==="OK"?taf?.data:undefined;
   weather.pagesAlerts={
     primary:forecastFeed?.wxPrimaryAlert,secondary:forecastFeed?.wxSecondaryAlert,
