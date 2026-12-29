@@ -2,6 +2,7 @@ import { parseAviationSky, type AviationSky } from "./aviationWeatherPriority.ts
 import { reportedFlightCategory } from "./currentSky.ts";
 import { parseMetarObservedAt } from "./weatherRefresh.ts";
 import type { Weather } from "./weatherTypes";
+import type { ReportedTemperature } from "./reportedTemperature";
 
 export type TrendDirection = "up" | "down" | "steady";
 export type CurrentTrendMetric = "ceiling" | "visibility" | "temperature";
@@ -23,8 +24,8 @@ export type CurrentWeatherReadings = {
   usesOps:boolean; feedDelayed:boolean; ceiling:CurrentReading<CeilingReading>|null; visibility:CurrentReading<number>|null; temperature:CurrentReading<number>|null; dewPoint:CurrentReading<number>|null; trends:CurrentWeatherTrends;
 };
 
-// Two normal ten-minute updater cadences. A delayed JSON suppresses trend arrows,
-// but does not erase a still-current observation. Source timestamps expire independently.
+// Two normal ten-minute updater cadences. A delay affects freshness, not
+// the historical comparison attached to a displayed observation.
 export const OPS_CURRENT_JSON_MAX_AGE_MINUTES = 20;
 const SOURCE_MAX_AGE_MINUTES = { METAR:75, ATIS:90 };
 const CURRENT_VISIBILITY_MAX_AGE_MINUTES = { METAR:55, ATIS:60 };
@@ -186,6 +187,18 @@ function validReference(snapshot:CurrentOpsWeatherSnapshot):boolean {
   return elapsed>0&&elapsed<=3*3600000+60000;
 }
 
+function reportedComparison(snapshot:CurrentOpsWeatherSnapshot,metric:CurrentTrendMetric):TrendComparison|null {
+  const direction=snapshot[metric].direction;
+  if(!direction||!validReference(snapshot))return null;
+  return {direction,referenceAt:snapshot.referenceAt!,updatedAt:snapshot.updatedAt!,lookbackHours:3};
+}
+
+function reportedSource(source:SourceEvidence|null,latest:number,nowMs:number):source is SourceEvidence {
+  return !!source?.ageValid&&
+    /^(?:OK|WARN_SOURCE|STALE_SOURCE|USED_LAST_GOOD|WARN_LAST_GOOD|STALE_LAST_GOOD)$/.test(source.status??"")&&
+    isCurrent(source.observedAt,nowMs,Infinity)&&Date.parse(source.observedAt!)<=latest;
+}
+
 /** VIS, CEILING and the category use the same dated, validated observation fields. */
 export function resolveReportedFlight(snapshot:CurrentOpsWeatherSnapshot|null|undefined,nowMs:number,
     legacy?:Pick<Weather,"source"|"rawMetar"|"metarObsIso">) {
@@ -193,17 +206,15 @@ export function resolveReportedFlight(snapshot:CurrentOpsWeatherSnapshot|null|un
   if(snapshot&&isCurrent(snapshot.updatedAt,nowMs,Infinity)) {
     const latest=Date.parse(snapshot.updatedAt!)+5*60000;
     const validTime=(time:string|null)=>isCurrent(time,nowMs,Infinity)&&Date.parse(time!)<=latest;
-    const reported=(source:SourceEvidence|null):source is SourceEvidence=>!!source?.ageValid&&
-      /^(?:OK|WARN_SOURCE|STALE_SOURCE|USED_LAST_GOOD|WARN_LAST_GOOD|STALE_LAST_GOOD)$/.test(source.status??"")&&validTime(source.observedAt);
     const {value,display,source}=snapshot.visibility;
     const retained=snapshot.visibilityLastKnown;
-    if(value!==null&&display&&reported(source)) {
+    if(value!==null&&display&&reportedSource(source,latest,nowMs)) {
       visibility={value,display,title:`${source.source} ${source.observedAt}`};
     } else if(retained&&validTime(retained.observedAt)&&Date.parse(retained.observedAt)<=Date.parse(snapshot.updatedAt!)) {
       visibility={value:retained.value,display:retained.display,title:`${retained.source} ${retained.observedAt}`};
     }
     const sky=snapshot.ceiling;
-    if(sky.value&&sky.display&&reported(sky.source)) {
+    if(sky.value&&sky.display&&reportedSource(sky.source,latest,nowMs)) {
       ceiling={value:sky.value,display:sky.display,title:`${sky.source.source} ${sky.source.observedAt}`};
     }
   } else if(!snapshot&&legacy?.source==="METAR") {
@@ -224,6 +235,29 @@ export function resolveReportedFlight(snapshot:CurrentOpsWeatherSnapshot|null|un
   const category=reportedFlightCategory(visibility?.value??null,ceiling?.value.kind==="height"?ceiling.value.feet:null,
     ceiling?.value.kind==="unlimited",visibility?.display[0]);
   return {visibility,ceiling,category};
+}
+
+/** Display the comparison made when the observation was published. It
+ * never extends the lifetime of an operational reading or a flyby. */
+export function resolveDisplayTrends(snapshot:CurrentOpsWeatherSnapshot|null|undefined, nowMs:number,
+    flight:ReturnType<typeof resolveReportedFlight>|null, currentTemperature:CurrentWeatherReadings["temperature"],
+    retainedTemperature:ReportedTemperature|null):CurrentWeatherTrends {
+  const trends=emptyTrends();
+  if(!flight||!snapshot||!isCurrent(snapshot.updatedAt,nowMs,Infinity))return trends;
+  const latest=Date.parse(snapshot.updatedAt!)+5*60000;
+  const {visibility,ceiling,temperature}=snapshot;
+  // visibilityLastKnown and the temperature cache can belong to a different
+  // report. Never attach the new report's comparison to a separate fallback.
+  if(flight.visibility&&flight.visibility.value===visibility.value&&flight.visibility.display===visibility.display&&
+      reportedSource(visibility.source,latest,nowMs))trends.visibility=reportedComparison(snapshot,"visibility");
+  if(flight.ceiling&&flight.ceiling.display===ceiling.display&&reportedSource(ceiling.source,latest,nowMs))
+    trends.ceiling=reportedComparison(snapshot,"ceiling");
+  const sameTemperature=currentTemperature?currentTemperature.value===temperature.value:
+    retainedTemperature&&retainedTemperature.celsius===temperature.value&&
+    retainedTemperature.source===temperature.source?.source&&retainedTemperature.observedAt===temperature.source.observedAt;
+  if(sameTemperature&&reportedSource(temperature.source,latest,nowMs))
+    trends.temperature=reportedComparison(snapshot,"temperature");
+  return trends;
 }
 
 /** A pass needs both selected fields inside their own source lifetimes.
@@ -248,7 +282,7 @@ export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simul
   // still contain a current METAR/ATIS; never renew that observation's own age.
   if(!isCurrent(snapshot.updatedAt,nowMs,Infinity)) return result;
   result.feedDelayed=!isCurrent(snapshot.updatedAt,nowMs,OPS_CURRENT_JSON_MAX_AGE_MINUTES);
-  const updatedAt=snapshot.updatedAt!,hasReference=!result.feedDelayed&&validReference(snapshot);
+  const updatedAt=snapshot.updatedAt!;
   const read=<T>(metric:ReportedMetric<T>,name:string,display:string|null,maxAgeMinutes?:number):CurrentReading<T>|null=>{
     if(metric.value===null||display===null||!usableSource(metric.source,updatedAt,nowMs,maxAgeMinutes)) return null;
     return {value:metric.value,display,title:`Ops JSON ${name}; ${metric.source.source} ${metric.source.observedAt} (${metric.source.status}); JSON updated ${updatedAt}`};
@@ -264,8 +298,7 @@ export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simul
   const dewPoint=snapshot.dewPoint;
   if(dewPoint?.value!=null) result.dewPoint=read(dewPoint,"dew point",String(Math.round(dewPoint.value*9/5+32))+"°F");
   for(const metric of ["ceiling","visibility","temperature"] as const) {
-    const direction=snapshot[metric].direction;
-    if(result[metric]&&direction&&hasReference) result.trends[metric]={direction,referenceAt:snapshot.referenceAt!,updatedAt,lookbackHours:3};
+    if(result[metric]&&!result.feedDelayed)result.trends[metric]=reportedComparison(snapshot,metric);
   }
   return result;
 }

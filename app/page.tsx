@@ -40,7 +40,7 @@ import { buildFutureWxEvents, futureWxTime } from "./futureWxEvents";
 import SolarLunarInstrument from "./SolarLunarInstrument";
 import BirdWatchGlyph from "./BirdWatchGlyph";
 import CurrentWeatherTrend from "./CurrentWeatherTrend";
-import { hasCurrentFlightSources, normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveReportedFlight } from "./currentWeatherTrends";
+import { hasCurrentFlightSources, normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveDisplayTrends, resolveReportedFlight } from "./currentWeatherTrends";
 import OperationalWarning from "./OperationalWarning";
 import { resolveWeatherAlertPlacement } from "./weatherAlertPlacement";
 import { describeForecastSources, formatForecastWind } from "./forecastPresentation";
@@ -561,7 +561,6 @@ export default function Home() {
   const secondarySquallLabel=squallWeatherCodes&&!currentSquallLabel&&currentPresentation.secondaryLabel?.match(/\bSQUALLS?\b/i)?.[0];
   const retainedTemperature=!currentPresentation.simulated&&clock.source!=="PREVIEW"?validateReportedTemperature(weather.lastReportedTemperature,now.getTime()):null;
   const currentReadings=resolveCurrentWeatherReadings(weather,now.getTime(),currentPresentation.simulated||clock.source==="PREVIEW");
-  const currentTrends=currentReadings.trends;
   const lightning=currentLightningPresentation({preview:debugLightning,simulated:currentPresentation.simulated,phenomena:effPhenomena,live:weather.currentLightning});
   const visualLightning=lightningForAnimation(lightning,weather.metarObsIso,now.getTime());
   const lightningPoint=lightningPlacement(lightning),flashTest=debugLightning==="flash-test";
@@ -733,6 +732,8 @@ export default function Home() {
   const displayedReport=!currentPresentation.simulated&&clock.source!=="PREVIEW"
     ?resolveReportedFlight(weather.currentOpsWeather??lastOpsReport,now.getTime(),weather):null;
   const reportedVisibility=displayedReport?.visibility;
+  const currentTrends=resolveDisplayTrends(weather.currentOpsWeather??lastOpsReport,now.getTime(),displayedReport,
+    currentReadings.temperature,retainedTemperature);
   const displayCategory=displayedReport?.category??flightCat;
   const flightDisplayColor=flightCategoryDisplayColor(displayCategory);
   const fallbackReadingIsCurrent=currentPresentation.simulated||observedLightingWeather&&currentPresentation.condition!=="neutral";
@@ -850,7 +851,7 @@ export default function Home() {
           </div>
           <div className="current-weather-instrument">
             <div className="current-weather-hero">
-              <strong className="current-temperature" title={currentReadings.temperature?.title??(retainedTemperature?`Last reported actual temperature; ${retainedTemperature.source} ${retainedTemperature.observedAt}`:undefined)}>{(currentReadings.usesOps||retainedTemperature) ? currentReadings.temperature?.display??(retainedTemperature?String(Math.round(retainedTemperature.celsius*9/5+32)):"--") : !currentPresentation.simulated && metarState === "UNAVAILABLE" ? "--" : weather.temperatureF ?? "--"}°<small>F</small><CurrentWeatherTrend metric="temperature" comparison={currentTrends.temperature} /></strong>
+              <strong className="current-temperature" title={currentReadings.temperature?.title??(retainedTemperature?`Last reported actual temperature; ${retainedTemperature.source} ${retainedTemperature.observedAt}`:undefined)}>{(currentReadings.usesOps||retainedTemperature) ? currentReadings.temperature?.display??(retainedTemperature?String(Math.round(retainedTemperature.celsius*9/5+32)):"--") : !currentPresentation.simulated && metarState === "UNAVAILABLE" ? "--" : weather.temperatureF ?? "--"}°<small>F</small><CurrentWeatherTrend metric="temperature" comparison={currentTrends.temperature} available={!!(currentReadings.temperature||retainedTemperature)} /></strong>
               <span className="current-weather-glyph"><WeatherIcon condition={currentPresentation.condition} codes={squallWeatherCodes??currentPresentation.codes} night={!effSolar.daylight || phase === "night"} /></span>
             </div>
             {!currentPresentation.simulated&&clock.source!=="PREVIEW"&&!currentReadings.temperature&&(currentReadings.usesOps||retainedTemperature)&&<small className="temperature-last-report" style={{display:"block",fontSize:"0.55rem",lineHeight:1.3,color:"#efc677"}}>{retainedTemperature?lastTemperatureLabel(retainedTemperature,now.getTime()):"Awaiting first temperature report"}</small>}
@@ -863,7 +864,7 @@ export default function Home() {
               <div><span>FEELS LIKE</span><strong>{!modelMetricsAvailable ? "—" : weather.feelsLikeF}°F</strong></div>
               <div><span>HUMIDITY</span><strong>{!modelMetricsAvailable ? "—" : weather.humidity}%</strong></div>
               {currentReadings.dewPoint&&<div className="current-dew-point"><span>DEW PT</span><strong title={currentReadings.dewPoint.title}>{currentReadings.dewPoint.display}</strong></div>}
-              <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title??reportedCeiling?.title}>{readout(displayedReport ? reportedCeiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNL",ceilingRestriction)}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} /></strong></div>
+              <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title??reportedCeiling?.title}>{readout(displayedReport ? reportedCeiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNL",ceilingRestriction)}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} available={!!reportedCeiling} /></strong></div>
             </div>
             {currentAlertSegments.map((alert,index)=>(
               <OperationalWarning key={index} kind="weather" placement={alert.scope} segments={[alert]} text={alert.text} tone={alert.colorClass.slice(6)}
@@ -887,7 +888,7 @@ export default function Home() {
             </div>}
             <div className="wind-flight-meta-centered">
               <span className="flight-cat-pill" style={{ borderColor: flightDisplayColor, color: flightDisplayColor, background: `${flightDisplayColor}22` }}>{displayCategory.cat}</span>
-              <span className="wind-vis-tag">VIS <strong title={reportedVisibility?.title}>{readout(displayedReport ? reportedVisibility?.display??"— SM" : `${effVisibility ?? "—"} SM`,visibilityRestriction)}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} /></strong></span>
+              <span className="wind-vis-tag">VIS <strong title={reportedVisibility?.title}>{readout(displayedReport ? reportedVisibility?.display??"— SM" : `${effVisibility ?? "—"} SM`,visibilityRestriction)}<CurrentWeatherTrend metric="visibility" comparison={currentTrends.visibility} available={!!reportedVisibility} /></strong></span>
             </div>
           </div>
         </article>

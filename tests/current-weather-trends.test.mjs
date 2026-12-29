@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
-import {normalizeCurrentOpsWeather,normalizeReportedTrend,resolveCurrentWeatherReadings,resolveReportedFlight} from '../app/currentWeatherTrends.ts';
+import {normalizeCurrentOpsWeather,normalizeReportedTrend,resolveCurrentWeatherReadings,resolveDisplayTrends,resolveReportedFlight} from '../app/currentWeatherTrends.ts';
 import {getFlightCategory,restrictiveReading} from '../app/currentSky.ts';
 import {mergeWeather} from '../app/weatherRefresh.ts';
 const now=Date.parse('2026-10-16T22:56:00Z');
@@ -377,6 +377,67 @@ test('small accessible triangles retain colors and describe JSON-window/referenc
  for(const [tone,color]of [['up','#72dbbd'],['down','#ff7676'],['steady','#ffd07a'],['neutral','#c5d7e3']])assert.ok(css.includes(`.current-wx-trend[data-tone="${tone}"] { color: ${color}; }`));
 });
 
+// Weather and history fields from 58a4fcc1, followed by 4220b896 after the missed publish.
+const dec29 = payload({
+ allFeedsUpdatedZ:'2026-12-29 15:15Z',trendReferenceTimestampZ:'2026-12-29T12:15:52Z',
+ atisObservedZ:'2026-12-29T14:54:00Z',atisAgeMinutes:22,atisLetter:'B',
+ metar:'METAR KMEM 291454Z 00000KT 10SM SCT020 BKN032 BKN080 04/01 A3015 RMK AO2 SLP210 T00390011 53026 $',
+ metarObservedZ:'2026-12-29T14:54:00Z',metarAgeMinutes:22,metarFetchStatus:'OK',
+ obsFieldSources:{ceiling:'ATIS',visibility:'ATIS',tempDp:'ATIS'},
+ ceilingFt:3200,ceilingDisplay:'3200 FT',atisCeilingFt:3200,metarCeilingFt:3200,tempC:4,
+});
+function panel(data,stamp,overrides={},fallback){
+ const at=Date.parse('2026-12-29T'+stamp+'Z'),w=weather(data,overrides),snapshot=w.currentOpsWeather;
+ const flight=resolveReportedFlight(snapshot,at),current=resolveCurrentWeatherReadings(w,at);
+ const retained=fallback??retainReportedTemperature(null,w,at);
+ const trends=resolveDisplayTrends(snapshot,at,flight,current.temperature,retained);
+ const marks=Object.fromEntries(Object.entries(trends).map(([metric,comparison])=>{
+  const available=!!(metric==='temperature'?current.temperature||retained:flight[metric]);
+  const html=renderToStaticMarkup(React.createElement(mod.exports.default,{metric,comparison,available}));
+  return [metric,html.match(/>([▲▼▶▷])<\/i>/)?.[1]??null];
+ }));
+ return {current,trends,marks,flight};
+}
+
+test('Dec 29 15:15Z snapshot keeps triangles at 20 minutes, at the VIS age cutoff, and after an offline resume',()=>{
+ for(const stamp of ['15:34:59','15:35:00','15:36:45','15:54:00','16:24:00']){
+  const view=panel(dec29,stamp);
+  assert.deepEqual(view.marks,{ceiling:'▼',visibility:'▶',temperature:'▲'},stamp);
+  assert.equal(view.current.feedDelayed,stamp!=='15:34:59');
+  assert.equal(view.trends.ceiling.updatedAt,'2026-12-29T15:15:00.000Z');
+  assert.equal(view.trends.temperature.referenceAt,'2026-12-29T12:15:52.000Z');
+  if(stamp>='15:54:00')assert.equal(view.current.visibility,null);
+ }
+ const offline=panel(dec29,'17:00:00',{requestStatus:'ERROR',feedStatus:'OFFLINE'});
+ assert.deepEqual(fields(offline.current),none);
+ assert.deepEqual(directions(offline),expected);
+ const next=panel({...dec29,atisLetter:'C',allFeedsUpdatedZ:'2026-12-29 15:35Z',
+  trendReferenceTimestampZ:'2026-12-29T12:35:53Z'},'15:38:28');
+ assert.deepEqual(directions(next),expected);
+ assert.equal(next.current.feedDelayed,false);
+ assert.equal(next.trends.temperature.updatedAt,'2026-12-29T15:35:00.000Z');
+});
+
+test('new valid comparisons replace the previous directions, while missing history never implies steady',()=>{
+ const changed=panel({...dec29,ceilingTrend:'↑',ceilingTrendText:'RISING',tempTrend:'▼',tempTrendText:'FALLING'},'15:36:00');
+ assert.deepEqual(changed.marks,{ceiling:'▲',visibility:'▶',temperature:'▼'});
+ for(const invalid of [{trendReferenceSource:'LAST_GOOD_FALLBACK'},{trendReferenceTimestampZ:null},{trendSampleCount:0}]){
+  assert.deepEqual(panel({...dec29,...invalid},'15:36:00').marks,{ceiling:'▷',visibility:'▷',temperature:'▷'});
+ }
+ assert.deepEqual(panel({...dec29,tempTrendText:'FALLING'},'15:36:00').marks,{ceiling:'▼',visibility:'▶',temperature:'▷'});
+ assert.deepEqual(panel({...dec29,ceilingFt:null,visibilitySm:null,tempC:null},'15:36:00').marks,none);
+});
+
+test('a different retained report never inherits a trend from a matching numeric value',()=>{
+ const data={...dec29,atisFetchStatus:'FAILED',visibilityLastKnown:{value:10,display:'10 SM',source:'METAR',observedZ:'2026-12-29T13:54:00Z'}};
+ const prior={source:'METAR',celsius:4,observedAt:'2026-12-29T13:54:00.000Z',reportedAt:'2026-12-29T14:05:00.000Z'};
+ const view=panel(data,'16:30:00',{},prior);
+ assert.deepEqual(view.marks,{ceiling:null,visibility:'▷',temperature:'▷'});
+ assert.equal(panel(dec29,'16:30:00',{},prior).marks.temperature,'▷');
+ const snapshot=normalizeCurrentOpsWeather(dec29);
+ assert.deepEqual(resolveDisplayTrends(snapshot,now,null,null,null),none);
+});
+
 test('page uses JSON readouts/category without changing enhanced METAR sky, feels-like, or forecast winds',()=>{
  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
  assert.match(page,/currentOpsWeather:normalizeCurrentOpsWeather\(ops\)/);
@@ -384,6 +445,7 @@ test('page uses JSON readouts/category without changing enhanced METAR sky, feel
  assert.match(page,/resolveCurrentWeatherReadings\(weather,now.getTime\(\),currentPresentation.simulated\|\|clock.source==="PREVIEW"\)/);
  assert.match(page,/currentReadings\.usesOps \? "CURRENT WEATHER"/);
  assert.equal((page.match(/<CurrentWeatherTrend /g)||[]).length,3);
+ assert.match(page,/resolveDisplayTrends\(weather\.currentOpsWeather\?\?lastOpsReport,now.getTime\(\),displayedReport/);
  assert.match(page,/current-temperature[^\n]*currentReadings.temperature\?\.display/);
  assert.match(page,/current-ceiling[^\n]*reportedCeiling\?\.display/);
  assert.match(page,/resolveReportedFlight\(weather\.currentOpsWeather\?\?lastOpsReport,now\.getTime\(\),weather\)/);
