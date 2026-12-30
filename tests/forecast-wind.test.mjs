@@ -83,9 +83,10 @@ test("an FM during BECMG supersedes its pending completion", () => {
   assert.equal(at(timeline,"2026-10-20T23:00:00Z").raw,"31005KT");
 });
 
-test("nominal validity guards wind across year rollover and 2400 end", () => {
+test("wind starts at issuance and honors explicit FM across year rollover and 2400 end", () => {
   const timeline=parseStructuredTaf("TAF KMEM 312300Z 0100/0124 18008KT P6SM SKC FM010130 22012G20KT P6SM BKN030",new Date("2026-12-31T23:15:00Z"));
-  assert.equal(at(timeline,"2026-12-31T23:30:00Z"),null);
+  assert.equal(at(timeline,"2026-12-31T22:59:59Z"),null);
+  assert.equal(at(timeline,"2026-12-31T23:30:00Z").raw,"18008KT");
   assert.equal(at(timeline,"2027-01-01T00:00:00Z").raw,"18008KT");
   assert.equal(at(timeline,"2027-01-01T01:29:59Z").raw,"18008KT");
   assert.equal(at(timeline,"2027-01-01T01:30:00Z").raw,"22012G20KT");

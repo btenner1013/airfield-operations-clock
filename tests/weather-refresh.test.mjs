@@ -179,20 +179,19 @@ test("corrections and explicit withdrawals outrank equal-time routine issues",()
     const result=selectOpsWeatherSources(correction,{...sameTime,taf:raw},null,replayNow);
     assert.equal(result.taf.raw,raw);
     assert.equal(result.taf.timeline,null);
-    assert.equal(result.priorFutureWxTaf,null);
+    assert.equal(futureWxTimeline({raw,issueIso:result.taf.times.issueIso}),null);
   }
 });
 
-test("pending issuance on a cold start keeps the other feed's still-valid window",()=>{
+test("an issued KMEM TAF replaces the previous report before the printed hour, never before issue",()=>{
   const incoming={...repositoryWeather,taf:"TAF KMEM 051305Z 0514/0618 17013KT 3SM -RA BKN009"};
-  const {taf,priorFutureWxTaf}=selectOpsWeatherSources(laggingWeather,incoming,null,replayNow);
-  const product={raw:taf.raw,issueIso:taf.times.issueIso};
-  assert.equal(priorFutureWxTaf.raw,laggingWeather.taf);
-  const before=futureWxTimeline(product,priorFutureWxTaf,replayNow);
-  assert.equal(before.prevailing[0].toIso,"2026-12-05T14:00:00.000Z");
-  assert.equal(before.prevailing[0].weather.ceilingUnlimited,true);
-  const after=futureWxTimeline(product,priorFutureWxTaf,Date.parse("2026-12-05T14:00Z"));
-  assert.equal(after.prevailing[0].weather.ceilingFt,900);
+  const {taf}=selectOpsWeatherSources(laggingWeather,incoming,null,replayNow);
+  const product=futureWxTimeline({raw:taf.raw,issueIso:taf.times.issueIso});
+  assert.equal(product.prevailing[0].fromIso,"2026-12-05T13:05:00.000Z");
+  assert.equal(product.prevailing[0].weather.ceilingFt,900);
+  assert.equal(product.validStartIso,"2026-12-05T14:00:00.000Z");
+  const notIssued={...incoming,taf:incoming.taf.replace("051305Z","051309Z")};
+  assert.equal(selectOpsWeatherSources(laggingWeather,notIssued,null,replayNow).taf.data,laggingWeather);
 });
 
 test("cache, stale publications, and last-good TAFs keep their age until a matching live refresh",()=>{
@@ -314,7 +313,9 @@ test("TAF issue and validity states cover current, pending, expired, midnight, a
   const current=parseTafTimes("TAF KMEM 200500Z 2006/2112 18006KT P6SM SKC",new Date("2026-07-20T07:00:00Z"));
   assert.deepEqual(current,{issueIso:"2026-07-20T05:00:00.000Z",validStartIso:"2026-07-20T06:00:00.000Z",validEndIso:"2026-07-21T12:00:00.000Z"});
   assert.equal(classifyTafFreshness(current,Date.parse("2026-07-20T07:00:00Z")),"CURRENT");
-  assert.equal(classifyTafFreshness(current,Date.parse("2026-07-20T05:30:00Z")),"PENDING");
+  assert.equal(classifyTafFreshness(current,Date.parse("2026-07-20T04:59:59Z")),"PENDING");
+  assert.equal(classifyTafFreshness(current,Date.parse("2026-07-20T05:00:00Z")),"CURRENT");
+  assert.equal(classifyTafFreshness(current,Date.parse("2026-07-20T05:30:00Z")),"CURRENT");
   assert.equal(classifyTafFreshness(current,Date.parse("2026-07-21T12:00:00Z")),"EXPIRED");
   const midnight=parseTafTimes("TAF KMEM 202200Z 2023/2106 18006KT P6SM SKC",new Date("2026-07-20T22:30:00Z"));
   assert.equal(midnight.validEndIso,"2026-07-21T06:00:00.000Z");
@@ -666,29 +667,28 @@ test('old or malformed cache alert provenance is retained without crashing or in
  }
 });
 
-test('TAF handoff survives repeat polls and cache, but not an explicit cancellation',()=>{
+test('repeat polls, failed model rows and reloads do not revive a superseded forecast',()=>{
  const prior=weather({rawTaf:'TAF KMEM 200500Z 2006/2112 18006KT P6SM SKC'});
  const next=weather({rawTaf:'TAF KMEM 201136Z 2012/2118 18006KT P6SM SKC',tafIssueIso:'2026-07-20T11:36:00Z',
    tafValidStartIso:'2026-07-20T12:00:00Z',tafValidEndIso:'2026-07-21T18:00:00Z'});
  const result={weather:next,tafValid:true,metarValid:true,modelValid:true,windValid:true,feedReached:true};
- const pending=mergeWeather(prior,result);
- assert.equal(pending.priorFutureWxTaf.raw,prior.rawTaf);
- assert.equal(mergeWeather(pending,result).priorFutureWxTaf.raw,prior.rawTaf);
- const cached=restoreWeatherCache(serializeWeatherCache(pending,iso),new Date());
- assert.equal(cached.priorFutureWxTaf.raw,prior.rawTaf);
- const cancelled=mergeWeather(pending,{...result,weather:{...next,rawTaf:'TAF AMD KMEM 201145Z 2012/2118 CNL'},tafValid:false});
- assert.equal(cancelled.priorFutureWxTaf,null);
+ prior.forecast=prior.forecast.map(row=>({...row,source:"TAF",description:"MIST"}));
+ const accepted=mergeWeather(prior,{...result,weather:{...next,forecast:[]},modelValid:false});
+ assert.deepEqual(accepted.forecast,[]);
+ assert.equal(mergeWeather(accepted,result).rawTaf,next.rawTaf);
+ const cached=restoreWeatherCache(serializeWeatherCache(accepted,iso),new Date());
+ assert.equal(cached.rawTaf,next.rawTaf);
+ assert.equal(mergeWeather(cached,{...result,weather:prior,tafValid:false}).rawTaf,next.rawTaf);
 });
 
 test("late TAF polls cannot replace the newer issue, its horizon, or a same-time correction",()=>{
   const current=weather({rawTaf:"TAF KMEM 201136Z 2012/2118 35003KT P6SM SCT250",tafIssueIso:"2026-07-20T11:36:00Z",
-    tafValidStartIso:"2026-07-20T12:00:00Z",tafValidEndIso:"2026-07-21T18:00:00Z",tafHazards:[],priorFutureWxTaf:{raw:"previous",issueIso:iso}});
+    tafValidStartIso:"2026-07-20T12:00:00Z",tafValidEndIso:"2026-07-21T18:00:00Z",tafHazards:[]});
   const older=weather({rawTaf:"TAF KMEM 200500Z 2006/2112 18006KT P6SM SKC",metarObsIso:"2026-07-20T06:05:00Z"});
   const result=(w,tafValid=true)=>({weather:w,tafValid,metarValid:true,modelValid:true,windValid:true,feedReached:true});
   const retained=mergeWeather(current,result(older));
   assert.equal(retained.rawTaf,current.rawTaf);
   assert.equal(retained.tafValidEndIso,current.tafValidEndIso);
-  assert.equal(retained.priorFutureWxTaf,current.priorFutureWxTaf);
   assert.equal(retained.metarObsIso,older.metarObsIso);
   assert.match(retained.tafFetchStatus,/RETAINED/);
   const correction={...current,rawTaf:"TAF COR KMEM 201136Z 2012/2118 35003KT 2SM OVC008"};
@@ -699,7 +699,6 @@ test("late TAF polls cannot replace the newer issue, its horizon, or a same-time
   const withdrawal={...current,rawTaf:"TAF KMEM 201200Z NIL",tafIssueIso:"2026-07-20T12:00:00Z",tafValidStartIso:null,tafValidEndIso:null};
   const cancelled=mergeWeather(correction,result(withdrawal,false));
   assert.equal(cancelled.rawTaf,withdrawal.rawTaf);
-  assert.equal(cancelled.priorFutureWxTaf,null);
   assert.deepEqual(cancelled.forecast,[]);
   const reboot=restoreWeatherCache(serializeWeatherCache(cancelled,iso),new Date());
   assert.equal(mergeWeather(reboot,result(current)).rawTaf,withdrawal.rawTaf);

@@ -4,6 +4,9 @@ import test from 'node:test';
 import { buildFutureWxEvents, futureWxTime } from '../app/futureWxEvents.ts';
 import { futureWxTimeline } from '../app/tafHandoff.ts';
 import { parseForecastWindToken, resolveForecastWind } from '../app/forecastWind.ts';
+import { golf, hotel } from './fixtures/taf-dec30.mjs';
+import { selectOpsWeatherSources } from '../app/opsWeatherFeed.ts';
+import { classifyTafFreshness } from '../app/weatherRefresh.ts';
 import { dec23, dec24 } from './fixtures/future-wx-browser.mjs';
 
 // Historical reports and the variations used in the original regressions.
@@ -39,7 +42,7 @@ test('matching observations cannot end a prevailing hazard, even with later comp
     const raw='TAF KMEM 241455Z 2415/2518 17007KT P6SM SKC FM241915 '+body+
       ' FM242145 17007KT P6SM SKC PROB30 2422/2501 2SM TSRA BKN007CB FM250300 05020KT 1SM FZRA BKN008';
     const taf={...captured,raw};
-    const w=futureWxTimeline(taf,null,from).prevailing[1].weather;
+    const w=futureWxTimeline(taf).prevailing[1].weather;
     const matching={...restricted,codes:w.codes,wind:parseForecastWindToken(body)};
     for(const at of [from-1,from,from+1,to-1,to,to+1]){
       const rows=flatten(render(taf,at,matching).rows);
@@ -54,8 +57,8 @@ test('matching observations cannot end a prevailing hazard, even with later comp
   }
 });
 
-function render(taf,t,obs=vfr,previous=null){
-  return buildFutureWxEvents(futureWxTimeline(taf,previous,t),t,obs,[],zone);
+function render(taf,t,obs=vfr){
+  return buildFutureWxEvents(futureWxTimeline(taf),t,obs,[],zone);
 }
 
 test('Dec 24 Quebec / 1654Z G24 never cancels 1455Z G20 and the lesser wind takes over at 1800L',()=>{
@@ -69,7 +72,7 @@ test('Dec 24 Quebec / 1654Z G24 never cancels 1455Z G20 and the lesser wind take
     }
   }
   for(const t of [end,end+1]){
-    assert.equal(resolveForecastWind(futureWxTimeline(captured,null,t).windPeriods,t).raw,'24005KT');
+    assert.equal(resolveForecastWind(futureWxTimeline(captured).windPeriods,t).raw,'24005KT');
     for(const obs of [vfr,unknown,restricted]){
       assert.deepEqual(render(captured,t,obs).rows.map(r=>r.label),[obs===vfr?'VFR CONTINUES':'VFR FORECAST']);
     }
@@ -80,11 +83,11 @@ test('historical KMEM TAFs always produce one to three timed cards throughout va
   let checks=0, boundaries=0;
   assert.ok(history.length>=93);
   for(const taf of [...history,captured,...rollovers]){
-    const tl=futureWxTimeline(taf,null,Date.parse(taf.issueIso));
+    const tl=futureWxTimeline(taf);
     assert.ok(tl,taf.raw);
-    const start=Date.parse(tl.validStartIso),end=Date.parse(tl.validEndIso);
+    const start=Math.min(Date.parse(tl.issueIso),Date.parse(tl.validStartIso)),end=Date.parse(tl.validEndIso);
     const groups=[...tl.prevailing,...tl.overlays];
-    const edges=[...new Set([start,end,...groups.flatMap(p=>[Date.parse(p.fromIso),Date.parse(p.toIso)])])].sort((a,b)=>a-b);
+    const edges=[...new Set([start,Date.parse(tl.issueIso),Date.parse(tl.validStartIso),end,...groups.flatMap(p=>[Date.parse(p.fromIso),Date.parse(p.toIso)])])].sort((a,b)=>a-b);
     boundaries+=edges.length;
     const samples=new Set(edges.flatMap((edge,i)=>[edge-1,edge,edge+1,i?Math.floor((edges[i-1]+edge)/2):edge]));
     for(const at of samples){
@@ -93,6 +96,11 @@ test('historical KMEM TAFs always produce one to three timed cards throughout va
       for(const obs of [vfr,unknown,restricted,matching]){
         const result=buildFutureWxEvents(tl,at,obs,[],zone);
         const id=taf.raw+' @ '+new Date(at).toISOString()+' '+JSON.stringify(obs);
+        if(at<Date.parse(tl.issueIso)){
+          assert.deepEqual(result.rows,[],id);
+          assert.equal(result.empty,'FORECAST NOT YET VALID',id);
+          continue;
+        }
         if(at>=end){
           assert.deepEqual(result.rows,[],id);
           assert.equal(result.empty,'FORECAST UNAVAILABLE',id);
@@ -123,13 +131,59 @@ test('historical KMEM TAFs always produce one to three timed cards throughout va
   t.diagnostic(boundaries+' forecast boundaries, '+checks+' in-validity evaluations');
 });
 
-test('Dec 23 handoff retains the active shear and both new probability windows at the correct instants',()=>{
+test('Dec 30 KMEM 1120Z immediately supersedes the 0901Z TEMPO on cold, warm and delayed feeds',()=>{
+  const at=time=>Date.parse('2026-12-30T'+time+'Z');
+  const first=selectOpsWeatherSources(golf,null,null,at('10:55:47')).taf;
+  const prior=buildFutureWxEvents(first.timeline,at('10:55:47'),vfr,golf.wxAlerts,zone);
+  assert.ok(flatten(prior.rows).some(r=>r.codes.includes('BR')&&r.start===at('10:00')&&r.until===at('14:00')));
+  for(const t of ['11:45:47','11:55:34','11:59:59.999','12:00','12:05']){
+    const time=at(t);
+    for(const sources of [[hotel,null,null],[golf,hotel,null],[hotel,null,golf],[golf,null,hotel],[null,null,hotel]]){
+      const {taf}=selectOpsWeatherSources(...sources,time);
+      assert.equal(taf.raw,hotel.taf);
+      assert.equal(taf.issue,at('11:20'));
+      assert.equal(Date.parse(taf.times.validStartIso),at('12:00'));
+      assert.equal(classifyTafFreshness(taf.times,time),'CURRENT');
+      const selected=futureWxTimeline({raw:taf.raw,issueIso:taf.times.issueIso});
+      assert.equal(resolveForecastWind(selected.windPeriods,time).raw,'07004KT');
+      for(const obs of [vfr,unknown,restricted]){
+        const {rows}=buildFutureWxEvents(selected,time,obs,golf.wxAlerts,zone);
+        assert.deepEqual(rows.map(r=>r.label),[obs===vfr?'VFR CONTINUES':'VFR FORECAST']);
+        assert.equal(rows[0].until,Date.parse('2026-12-31T18:00Z'));
+      }
+    }
+  }
+  const validEnd=Date.parse('2026-12-31T18:00Z');
+  const {taf}=selectOpsWeatherSources(hotel,null,null,validEnd-1);
+  assert.equal(resolveForecastWind(taf.timeline.windPeriods,at('23:59')).raw,'07004KT');
+  assert.equal(resolveForecastWind(taf.timeline.windPeriods,at('23:59')+60000).raw,'14003KT');
+  assert.equal(classifyTafFreshness(taf.times,validEnd),'EXPIRED');
+  assert.deepEqual(buildFutureWxEvents(taf.timeline,validEnd,vfr,[],zone).rows,[]);
+});
+
+test('Dec 30 amendments, corrections and explicit changes keep separate clocks',()=>{
+  const now=Date.parse('2026-12-30T11:55:34Z'), noon=Date.parse('2026-12-30T12:00Z');
+  const amd={...hotel,taf:'TAF AMD KMEM 301140Z 3012/3016 09012KT P6SM SKC TEMPO 3012/3013 5SM BR BKN020 PROB30 3013/3015 2SM TSRA BKN008CB'};
+  const cor={...amd,taf:amd.taf.replace('AMD','COR').replace('09012KT','10014G25KT')};
+  const {taf}=selectOpsWeatherSources(amd,hotel,cor,now);
+  assert.equal(taf.raw,cor.taf);
+  const {rows}=buildFutureWxEvents(taf.timeline,now,vfr,[],zone);
+  assert.ok(rows.length<=3);
+  assert.ok(rows.some(r=>r.start===taf.issue&&r.windLabel?.includes('G25')));
+  assert.ok(flatten(rows).some(r=>r.temporary&&r.start===noon&&r.until===noon+3600000));
+  assert.ok(flatten(rows).some(r=>r.probability===30&&r.start===noon+3600000&&r.until===noon+3*3600000));
+  assert.equal(selectOpsWeatherSources(hotel,cor,null,noon+4*3600000).taf,null);
+});
+
+test('Dec 23 replacement ends the old shear and retains both explicit probability windows',()=>{
   const prior={raw:dec23.taf,issueIso:'2026-12-23T05:22Z'};
   const next=history.find(r=>r.raw.startsWith('TAF KMEM 231139Z'));
   const start=Date.parse('2026-12-23T12:00Z');
-  for(const at of [start-1,start,start+1]){
-    const result=flatten(render(next,at,restricted,prior).rows);
-    assert.equal(result.some(r=>r.shearLabel&&r.until===start),at<start);
+  const issue=Date.parse(next.issueIso);
+  assert.ok(flatten(render(prior,issue-1,restricted).rows).some(r=>r.shearLabel));
+  for(const at of [issue,start-1,start,start+1]){
+    const result=flatten(render(next,at,restricted).rows);
+    assert.equal(result.some(r=>r.shearLabel),false);
     for(const [time,code] of [[12,'-SHRA'],[16,'-TSRA']]){
       assert.ok(result.some(r=>r.start===start+(time-12)*3600000&&r.probability===30&&r.codes.includes(code)),code);
     }
@@ -152,6 +206,6 @@ test('Memphis distinguishes DST transition instants and UTC year and leap-day bo
   const stamp=(a,b)=>futureWxTime(Date.parse(a),Date.parse(a),Date.parse(b),zone);
   assert.equal(stamp('2026-03-08T07:30Z','2026-03-08T08:30Z'),'01:30 CST–03:30 CDT');
   assert.equal(stamp('2026-11-01T06:30Z','2026-11-01T07:30Z'),'01:30 CDT–01:30 CST');
-  assert.equal(futureWxTimeline(rollovers[0],null,0).validStartIso,'2027-01-01T00:00:00.000Z');
-  assert.equal(futureWxTimeline(rollovers[1],null,0).validEndIso,'2028-03-02T00:00:00.000Z');
+  assert.equal(futureWxTimeline(rollovers[0]).validStartIso,'2027-01-01T00:00:00.000Z');
+  assert.equal(futureWxTimeline(rollovers[1]).validEndIso,'2028-03-02T00:00:00.000Z');
 });

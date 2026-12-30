@@ -209,7 +209,7 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
   const nwsSamples=nwsResult.status==="fulfilled"?nwsResult.value:[];
   const model=nwsSamples.length?{...modelWeather,forecast:applyNwsPrecipitation(modelWeather.forecast,nwsSamples)}:modelWeather;
   if(feedResult.status==="rejected")return {weather:{...model,feedStatus:"DEGRADED",feedError:"FEED FETCH FAILED"},metarValid:false,tafValid:false,modelValid,windValid:false,feedReached:false};
-  const {pages,snapshot,ops:observation,retainedOps,feedReached,taf,priorFutureWxTaf,feedError}=feedResult.value;
+  const {pages,snapshot,ops:observation,retainedOps,feedReached,taf,feedError}=feedResult.value;
   const ops=retainedOps&&observation?{...observation,metarFetchStatus:"USED_LAST_GOOD",atisFetchStatus:"USED_LAST_GOOD",
     atisSourceIsCurrent:false,lastKnownGoodUsed:{...observation.lastKnownGoodUsed,atis:true,metar:true}}:observation;
   if(!ops)return {weather:{...model,feedStatus:"DEGRADED",feedError},metarValid:false,tafValid:false,modelValid,windValid:false,feedReached:false};
@@ -246,7 +246,7 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
     currentLightning:metar?.currentLightning??model.currentLightning,currentWind:currentWind??model.currentWind,
     observationTime:currentWind?.observedAt??(metarValid?metarObsIso:model.observationTime),
     forecast:tafProduct?.forecast??model.forecast,tafHazards:tafProduct?.hazards??[],
-    rawTaf:taf?.raw??null,priorFutureWxTaf,
+    rawTaf:taf?.raw??null,
     wxAlertSourceContext:{
       retained:retainedOps||!feedReached,rawAtis:ops.atisText,rawMetar,atisSourceIsCurrent,
       metarObservedAt:ops.metarObservedZ,atisObservedAt:ops.atisObservedZ,
@@ -700,12 +700,8 @@ export default function Home() {
   const feed=weather.feedStatus;
   const wxClass=publishedMetarState!=="CURRENT"?"warn":feed==="OK"?"ok":feed==="OFFLINE"?"off":"chk";
   const metarDiagnostic=publishedMetarState==="UNAVAILABLE"?"METAR UNAVAILABLE":`METAR ${aviationStamp(weather.metarObsIso)} · AGE ${ageStr} · ${publishedMetarState}`;
-  const tafNow=now.getTime();
-  // Memoize by minute; TAF validity changes only on whole UTC minutes.
-  const tafMinute=Math.floor(tafNow/60000)*60000;
-  const eventTaf=useMemo(()=>futureWxTimeline(futureWxTaf(weather.rawTaf,weather.tafIssueIso),
-    weather.priorFutureWxTaf,tafMinute),
-    [weather.rawTaf,weather.tafIssueIso,weather.priorFutureWxTaf,tafMinute]);
+  const eventTaf=useMemo(()=>futureWxTimeline(futureWxTaf(weather.rawTaf,weather.tafIssueIso)),
+    [weather.rawTaf,weather.tafIssueIso]);
   const tafDiagnostic=tafState==="UNAVAILABLE"?"TAF UNAVAILABLE":`TAF ${aviationStamp(weather.tafIssueIso)} · ${tafState==="CURRENT"?`VALID TO ${aviationStamp(weather.tafValidEndIso)}`:tafState}`;
   const feedDiagnostic=feed==="OK"?`FEED OK · UPDATED ${aviationStamp(weather.lastRefreshSuccessIso)}`:`FEED ${feed} · LAST OK ${aviationStamp(weather.lastRefreshSuccessIso)}`;
   // PoP silently falls back to the model when the pinned gridpoint stops answering, so the

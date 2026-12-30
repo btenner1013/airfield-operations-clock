@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { WEATHER_REPOSITORY_URL, selectWeatherSnapshot } from '../app/weather-snapshot.js';
+import { hotel } from '../tests/fixtures/taf-dec30.mjs';
 import { observation, dec23, dec24, beforeEnd, afterEnd, modelWeather } from '../tests/fixtures/future-wx-browser.mjs';
 
 const { PAGES_URL, CLOCK_OUT, CLOCK_SCREENSHOTS, WEATHER_FIXTURE, CHROME_PATH, PUPPETEER_EXECUTABLE_PATH } = process.env;
@@ -33,6 +34,11 @@ const dense={...observation('23T11:54','D',180,12,20,true),
   taf:history.find(r=>r.raw.startsWith('TAF KMEM 231139Z')).raw,
   wxAlerts:[],wxPrimaryAlert:null,wxAlertVisible:false,wxAlertText:'NONE'};
 const scenarios = [
+  { at: '30T11:55', local: '05:55', weather: hotel, check: ({rows,footer})=>{
+    assert.match(footer,/TAF 301120Z .*VALID TO 311800Z/);
+    assert.deepEqual(rows.map(row=>row.name),['VFR FORECAST']);
+    assert.match(rows[0].stamp,/30 DEC 05:55L.*31 DEC 12:00L/);
+  } },
   { at: '23T12:09', local: '06:09', weather: dense, check: ({rows})=>{
     assert.equal(rows.length,3);
     assert.match(rows[0].text,/G20.*PROB30.*SHOWERS/);
@@ -186,7 +192,8 @@ async function replay(browser, { at, local, weather, check }, [width, height]) {
     assert.deepEqual(received, new Set(feeds));
     assert.equal(display.local, local + ':00');
     assert.equal(display.category, weather === dec23 || weather === dense ? 'MVFR' : 'VFR');
-    assert.match(display.footer, /METAR \d{6}Z .*CURRENT.*VALID TO.*FEED OK/);
+    if (weather === hotel) assert.match(display.footer, /METAR 301054Z .*STALE/);
+    else assert.match(display.footer, /METAR \d{6}Z .*CURRENT.*VALID TO.*FEED OK/);
     assert.ok(display.footer.includes('METAR ' + weather.metar.match(/\d{6}Z/)[0]));
     for (const row of display.rows) {
       assert.match(row.text, /40°F/);

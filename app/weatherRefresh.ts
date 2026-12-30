@@ -1,4 +1,3 @@
-import { futureWxTaf, retainPriorFutureWxTaf } from "./tafHandoff.ts";
 import { retainReportedTemperature } from "./reportedTemperature.ts";
 import { ATIS_WIND_CURRENT_MINUTES, METAR_WIND_CURRENT_MINUTES, type CurrentWindRecord } from "./currentWind.ts";
 import { matchPeriodPrecipitation } from "./futureWeather.ts";
@@ -89,14 +88,16 @@ export function classifyPublishedMetarFreshness(observedIso:string|null,fetchSta
 export function classifyTafFreshness(times:TafTimes, nowMs:number):TafFreshness {
   const start=times.validStartIso?Date.parse(times.validStartIso):NaN, end=times.validEndIso?Date.parse(times.validEndIso):NaN;
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||!Number.isFinite(nowMs)) return "UNAVAILABLE";
-  if(nowMs<start) return "PENDING";
+  const issue=Date.parse(times.issueIso??"");
+  if(!Number.isFinite(issue)||issue>=end)return "UNAVAILABLE";
+  if(nowMs<issue) return "PENDING";
   if(nowMs>=end) return "EXPIRED";
   return "CURRENT";
 }
 
 const METAR_KEYS:(keyof Weather)[]=["temperatureF","condition","description","operationalWeather","observationTime","source","cloudCoverage","cloudBaseFt","visibilitySm","phenomena","metarObsIso","rawMetar"];
 const OBSERVATION_KEYS:(keyof Weather)[]=[...METAR_KEYS,"metarFetchStatus","currentOpsWeather","currentWind","currentLightning","rvrObservations","windShearCandidate","wxAlertSourceContext","wxPrimaryAlert","wxSecondaryAlert","wxAlertText","wxAlertTone","wxAlertPulse","wxAlertFlash","wxAlertVisible"];
-const TAF_KEYS:(keyof Weather)[]=["priorFutureWxTaf","forecast","tafHazards","tafIssueIso","tafValidStartIso","tafValidEndIso","rawTaf"];
+const TAF_KEYS:(keyof Weather)[]=["forecast","tafHazards","tafIssueIso","tafValidStartIso","tafValidEndIso","rawTaf"];
 const MODEL_KEYS:(keyof Weather)[]=["feelsLikeF","humidity","modelObsIso","modelHourlyTemperatures","sunriseLocal","sunsetLocal","solarDays"];
 
 function integerInRange(value:unknown,min:number,max:number):value is number {
@@ -218,19 +219,15 @@ export function mergeWeather(previous:Weather, result:WeatherFetchResult):Weathe
     merged.tafFetchStatus=outOfOrder?OUT_OF_ORDER_TAF:"USED_LAST_GOOD";
   }
   if(!outOfOrder&&terminal) {
-    merged.priorFutureWxTaf=null;
     // Preserve the issue of the withdrawal even without a validity group.
     // There must be no TAF-derived rows until a newer issue is received.
     merged.forecast=incomingForecast.filter(row=>row.source==="MODEL");
     merged.tafHazards=[];
-  } else if(acceptTaf){
-    const current=futureWxTaf(merged.rawTaf,merged.tafIssueIso);
-    const last=futureWxTaf(previous.rawTaf,previous.tafIssueIso);
-    merged.priorFutureWxTaf=retainPriorFutureWxTaf(current,
-      [last,previous.priorFutureWxTaf,result.weather.priorFutureWxTaf]);
-    if(!incomingForecast.length&&previous.forecast.length&&!previousTerminal) {
-      merged.forecast=rematchPrecipitation(previous.forecast,[],result);
-    }
+  } else if(acceptTaf&&!incomingForecast.length&&previous.forecast.length&&!previousTerminal) {
+    // A missing model refresh cannot carry superseded TAF rows into a new issue.
+    const sameTaf=previous.rawTaf===merged.rawTaf&&priorIssue===incomingIssue;
+    const reusable=sameTaf?previous.forecast:previous.forecast.filter(row=>row.source==="MODEL");
+    merged.forecast=rematchPrecipitation(reusable,[],result);
   }
   // Retained rows must not masquerade as fresh forecast winds.
   if(!acceptTaf||!incomingForecast.length||merged.tafFetchStatus!=="OK")

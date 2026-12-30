@@ -42,7 +42,7 @@ export function formatForecastWind(
   if (status !== "OK" || context.requestStatus === "ERROR") {
     return /STALE|EXPIRED/.test(status) ? stale("The TAF source reports stale or expired data.") : unavailable("The TAF source is unavailable or has not been reverified.");
   }
-  if (rowTime < validStart || rowTime >= validEnd || rowTime < Date.parse(wind.validFromIso) || rowTime >= Date.parse(wind.validToIso)) {
+  if (rowTime < Math.min(issue, validStart) || rowTime >= validEnd || rowTime < Date.parse(wind.validFromIso) || rowTime >= Date.parse(wind.validToIso)) {
     return unavailable("No prevailing TAF wind covers this exact forecast time.");
   }
 

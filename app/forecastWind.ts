@@ -109,7 +109,7 @@ export function parseTafWindTimeline(raw: string, timing: TafTiming): TafWindTim
   }
   fm.sort((a, b) => a.from - b.from);
   becoming.sort((a, b) => a.to - b.to);
-  const boundaries = [...new Set([start, end, ...fm.map(change => change.from), ...becoming.flatMap(change => [change.from, change.to])])].sort((a, b) => a - b);
+  const boundaries = [...new Set([Math.min(issued, start), end, ...fm.map(change => change.from), ...becoming.flatMap(change => [change.from, change.to])])].sort((a, b) => a - b);
   return boundaries.slice(0, -1).map((from, index) => {
     const to = boundaries[index + 1];
     const latestFm = fm.filter(change => change.from <= from).at(-1);

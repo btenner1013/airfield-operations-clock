@@ -191,7 +191,12 @@ function selectForecastTiles(rows:FutureWxEvent[],now:number,belowVfr:boolean,es
 
 export function buildFutureWxEvents(timeline:TafTimeline|null,now:number,observed:Observation={codes:[],available:false},boardAlerts:readonly unknown[]=[],timeZone="UTC"):Output {
   if(!timeline||!Number.isFinite(now))return {rows:[],empty:"FORECAST UNAVAILABLE"};
-  const validStart=Date.parse(timeline.validStartIso), validEnd=Date.parse(timeline.validEndIso);
+  // NWSI 10-813 §4.10. The initial group applies on issue. Once the
+  // printed period starts, keep its usual tile stamps and alert boundaries.
+  const issue=Date.parse(timeline.issueIso), nominal=Date.parse(timeline.validStartIso);
+  const validEnd=Date.parse(timeline.validEndIso);
+  if(now<issue)return {rows:[],empty:"FORECAST NOT YET VALID"};
+  const validStart=now<nominal?issue:nominal;
   if(validStart>=validEnd||now>=validEnd||!Number.isFinite(validStart)||!Number.isFinite(validEnd))return {rows:[],empty:"FORECAST UNAVAILABLE"};
   const horizon=Math.min(validEnd,now+24*hour), rows:FutureWxEvent[]=[];
   const prevailing=timeline.prevailing.filter(p=>Date.parse(p.toIso)>validStart);
