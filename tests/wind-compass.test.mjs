@@ -77,14 +77,15 @@ test("calm, variable, and missing observations never invent a directional arrow"
 });
 
 test("observations expire at each source's existing cutoff, without exposing old values as current", () => {
-  for (const [source, limit] of [["ATIS", 90], ["METAR", 75]]) {
+  for (const [source, limit] of [["ATIS", 60], ["METAR", 75]]) {
     const report = wind("21008G18KT", source, new Date(now - limit * 60000).toISOString());
-    assert.equal(compass.buildWindCompassModel(report, now).state, "directional");
-    const stale = compass.buildWindCompassModel(report, now + 1);
+    const cutoff = now + (source === "METAR" ? 1 : 0);
+    assert.equal(compass.buildWindCompassModel(report, cutoff - 1).state, "directional");
+    const stale = compass.buildWindCompassModel(report, cutoff);
     assert.equal(stale.state, "stale");
     assert.equal(stale.bearing, null);
-    assert.equal(stale.speed, "—");
-    assert.equal(stale.gust, null);
+    assert.equal(stale.speed, source === "ATIS" ? "08" : "—");
+    assert.equal(stale.gust, source === "ATIS" ? "18" : null);
     assert.ok(stale.observation.startsWith(source));
     assert.match(stale.observation, /STALE$/);
     assert.match(stale.description, /Last .* observation/);

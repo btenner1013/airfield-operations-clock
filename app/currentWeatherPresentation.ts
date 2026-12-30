@@ -1,6 +1,7 @@
 /** Preview text uses the same aviation decoder as live observations, never a scene-theme name. */
 import { resolveOperationalWeather, type OperationalWeather } from "./aviationWeatherPriority.ts";
 import { debugLightningReport, parseCurrentLightning, NO_LIGHTNING, type LightningReport } from "./lightning.ts";
+import { isOperationalAtisAge } from "./atisAge.ts";
 import type { CloudCoverage, Theme } from "./weatherTypes";
 
 export type CurrentWeatherPresentation = {
@@ -69,6 +70,7 @@ export function lightningReportForDisplay(report: LightningReport, metarObservat
   const fallback = metarSource && metarObservation ? Date.parse(metarObservation) : NaN;
   const observed = Number.isFinite(direct) ? direct : fallback;
   const sourceTime = Number.isFinite(direct) ? report.sourceTime : Number.isFinite(fallback) ? metarObservation : null;
-  const expired = report.source !== "debug" && Number.isFinite(observed) && Number.isFinite(nowMs) && (nowMs - observed > 75 * 60000 || observed - nowMs > 5 * 60000);
+  const expired = report.source !== "debug" && (report.atisSource ? !isOperationalAtisAge((nowMs-observed)/60000)
+    : Number.isFinite(observed) && Number.isFinite(nowMs) && (nowMs - observed > 75 * 60000 || observed - nowMs > 5 * 60000));
   return { ...report, sourceTime, isStale: Boolean(report.isStale || expired) };
 }

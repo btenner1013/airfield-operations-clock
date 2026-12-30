@@ -1,5 +1,6 @@
 // Current-METAR lightning awareness and the single cancellable visual scheduler.
 // TAF/model products deliberately never enter this module.
+import { isOperationalAtisAge } from "./atisAge.ts";
 
 export type LightningLevel = "none"|"distant"|"vicinity"|"station"|"severe";
 export type LightningSource = "none"|"metar-body"|"metar-remarks"|"ops-feed"|"debug";
@@ -20,6 +21,7 @@ export type LightningReport = {
   isStale?:boolean;
   isUnavailable?:boolean;
   sourceTime?:string|null;
+  atisSource?:boolean;
 };
 
 export const NO_LIGHTNING:LightningReport={level:"none",source:"none",code:null,frequency:null,types:[],directions:[],awareness:null,tone:"green",flash:false,pulse:false};
@@ -159,8 +161,9 @@ export function lightningAnimationEligible(report:LightningReport):boolean {
 export function lightningForAnimation(report:LightningReport, fallbackObservation:string|null, nowMs:number):LightningReport {
   if(report.source==="debug"||report.level==="none") return report;
   const source=report.sourceTime?Date.parse(report.sourceTime):NaN;
-  const observed=Number.isFinite(source)?source:fallbackObservation?Date.parse(fallbackObservation):NaN;
-  const stale=!Number.isFinite(observed)||!Number.isFinite(nowMs)||nowMs-observed>75*60000||observed-nowMs>5*60000;
+  const observed=Number.isFinite(source)?source:!report.atisSource&&fallbackObservation?Date.parse(fallbackObservation):NaN;
+  const stale=report.atisSource?!isOperationalAtisAge((nowMs-observed)/60000):
+    !Number.isFinite(observed)||!Number.isFinite(nowMs)||nowMs-observed>75*60000||observed-nowMs>5*60000;
   return stale?{...report,isStale:true}:report;
 }
 

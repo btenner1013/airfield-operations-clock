@@ -1,3 +1,5 @@
+import { ATIS_OPERATIONAL_MINUTES, isOperationalAtisAge } from "./atisAge.ts";
+
 export type CurrentWindDirectionType = "directional" | "variable" | "calm";
 export type CurrentWindSource = "ATIS" | "METAR" | "MODEL";
 
@@ -37,8 +39,16 @@ export type CurrentWindDisplay = Readonly<{
   neutral: boolean;
 }>;
 
-export const ATIS_WIND_CURRENT_MINUTES = 90;
+export const ATIS_WIND_CURRENT_MINUTES = ATIS_OPERATIONAL_MINUTES;
+// Preserve the existing display window for an ATIS-only last report. This
+// cannot qualify wind as current or compete with an eligible METAR.
+export const ATIS_WIND_DISPLAY_MINUTES = 90;
 export const METAR_WIND_CURRENT_MINUTES = 75;
+
+export function isCurrentWindAge(source: CurrentWindSource, ageMinutes: number): boolean {
+  return source === "ATIS" ? isOperationalAtisAge(ageMinutes)
+    : source === "METAR" && ageMinutes >= -5 && ageMinutes <= METAR_WIND_CURRENT_MINUTES;
+}
 
 type VariableSector = Readonly<{ from: number; to: number }>;
 
@@ -202,6 +212,8 @@ export function resolveCurrentWind(input: ResolveCurrentWindInput): CurrentWindR
   const metarMax = input.metarCurrentMinutes ?? METAR_WIND_CURRENT_MINUTES;
 
   const atis = !isLastKnownWind(input.atis?.fetchStatus, input.atis?.sourceIsCurrent)
+    && isOperationalAtisAge((nowMs - Date.parse(input.atis?.observedAt ?? "")) / 60000)
+    && input.atis?.fetchStatus?.trim().toUpperCase() === "OK"
     && currentCandidate(input.atis, nowMs, atisMax)
     ? parseAtisWind(input.atis?.text || "", input.atis?.observedAt) : null;
   const metar = currentCandidate(input.metar, nowMs, metarMax)
@@ -219,6 +231,25 @@ export function resolveCurrentWind(input: ResolveCurrentWindInput): CurrentWindR
   const peakDifference = (atis.gustKt ?? atis.speedKt) - (metar.gustKt ?? metar.speedKt);
   if (Math.abs(peakDifference) > 5) return peakDifference > 0 ? atis : metar;
   return metar.speedKt - atis.speedKt > 3 ? metar : atis;
+}
+
+// The Clock can cross the ATIS cutoff before the next download. Reconsider the
+// same snapshot's METAR on that tick. If neither source qualifies, the compass
+// still needs the original expired record to show its existing stale state.
+export function windAtDisplayTime(wind: CurrentWindRecord | null, metar: CurrentWindCandidate, now: number,
+  atis: CurrentWindCandidate): CurrentWindRecord | null {
+  const age = (now - Date.parse(wind?.observedAt ?? "")) / 60000;
+  if (wind && isCurrentWindAge(wind.source, age) &&
+      (wind.source !== "ATIS" || !isLastKnownWind(atis.fetchStatus, atis.sourceIsCurrent))) return wind;
+  const fallback = resolveCurrentWind({ now, metar });
+  if (fallback) return fallback;
+  const reportedAge = (now - Date.parse(atis.observedAt ?? "")) / 60000;
+  if (reportedAge >= ATIS_OPERATIONAL_MINUTES && reportedAge <= ATIS_WIND_DISPLAY_MINUTES &&
+      atis.text && /^(OK|WARN_SOURCE|USED_LAST_GOOD|WARN_LAST_GOOD|STALE_SOURCE|STALE_LAST_GOOD)$/i.test(atis.fetchStatus ?? "")) {
+    const report = parseAtisWind(atis.text, atis.observedAt);
+    if (report && !(wind?.source === "METAR" && age < reportedAge)) return report;
+  }
+  return wind?.source === "ATIS" && isOperationalAtisAge(age) ? null : wind;
 }
 
 export function resolveCurrentWindDisplay(wind: CurrentWindRecord | null): CurrentWindDisplay {

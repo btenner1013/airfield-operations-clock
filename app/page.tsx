@@ -26,7 +26,7 @@ import { sceneFor, sceneForEffects, type SolarPhase } from "./wallpaper";
 import HolidayDisplay from "./HolidayDisplay";
 import { flybyPolicy } from "./flyby";
 import { applyNwsPrecipitation, describePrecipitationSource, parseNwsHourlyPrecipitation } from "./nwsPrecipitation";
-import { isLastKnownWind, parseStandardWind, resolveCurrentWind, type CurrentWindRecord } from "./currentWind";
+import { isLastKnownWind, parseStandardWind, resolveCurrentWind, windAtDisplayTime, type CurrentWindRecord } from "./currentWind";
 import WindInstrument from "./WindInstrument";
 import SceneryWindsock from "./SceneryWindsock";
 import RunwayPlacement from "./RunwayPlacement";
@@ -171,8 +171,10 @@ function resolveCurrentLightning(ops:OpsBoardWeather, metarFallback:LightningRep
     const level=levelMap[sev];
     const opsSource=(ops.lightningSource||"").toUpperCase(), sourceTime=opsSource==="ATIS"?ops.atisObservedZ||null:ops.metarObservedZ||null;
     const lightningFetchStatus=opsSource==="ATIS"?ops.atisFetchStatus:ops.metarFetchStatus;
-    const isStale=/STALE|LAST_GOOD/.test(String(lightningFetchStatus||"").toUpperCase()) || opsSource==="ATIS"&&ops.atisSourceIsCurrent===false;
-    if (level === "none") return {...NO_LIGHTNING,source:"ops-feed",sourceTime,isStale};
+    const atisSource=opsSource==="ATIS";
+    const isStale=atisSource ? ops.atisSourceIsCurrent===false||ops.lastKnownGoodUsed?.atis===true||lightningFetchStatus?.toUpperCase()!=="OK"
+      : /STALE|LAST_GOOD/.test(String(lightningFetchStatus||"").toUpperCase());
+    if (level === "none") return {...NO_LIGHTNING,source:"ops-feed",sourceTime,isStale,atisSource};
     const toneRaw=ops.lightningTone?.toLowerCase();
     const tone:LightningTone=toneRaw==="red"||toneRaw==="blue"||toneRaw==="green"||toneRaw==="yellow"?toneRaw:metarFallback.tone;
     const source="ops-feed" as const;
@@ -188,7 +190,7 @@ function resolveCurrentLightning(ops:OpsBoardWeather, metarFallback:LightningRep
       tone,
       flash:typeof ops.lightningFlash==="boolean"?ops.lightningFlash:metarFallback.flash,
       pulse:typeof ops.lightningPulse==="boolean"?ops.lightningPulse:metarFallback.pulse,
-      isStale,
+      isStale,atisSource,
       sourceTime
     };
   }
@@ -225,7 +227,7 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
   const metar=metarValid?parseMetar(rawMetar):null, sky=metarValid?parseAviationSky(rawMetar):null, phenomena=metarValid?extractAviationPhenomena(rawMetar):null;
   const metarFetchStatus=ops.lastKnownGoodUsed?.metar?"USED_LAST_GOOD":upstreamStatus(ops.metarFetchStatus);
   const tafFetchStatus=taf?.status??"UNKNOWN", bwcFetchStatus=upstreamStatus(pagesFeed.bwcFetchStatus);
-  const atisSourceIsCurrent=ops.lastKnownGoodUsed?.atis===true?false:ops.atisSourceIsCurrent;
+  const atisSourceIsCurrent=retainedOps||!feedReached||ops.lastKnownGoodUsed?.atis===true?false:ops.atisSourceIsCurrent;
   const currentWind=resolveCurrentWind({
     now:reference,
     atis:{text:ops.atisText||null,observedAt:ops.atisObservedZ||null,fetchStatus:ops.atisFetchStatus||null,
@@ -271,7 +273,7 @@ async function getWeather(readRetained:()=>OpsBoardWeather|null,signal?:AbortSig
     legacy:{text:forecastFeed?.wxAlertText,tone:forecastFeed?.wxAlertTone,pulse:forecastFeed?.wxAlertPulse,
       flash:forecastFeed?.wxAlertFlash,visible:forecastFeed?.wxAlertVisible},
   };
-  weather.currentLightning=resolveCurrentLightning(ops,weather.currentLightning);
+  weather.currentLightning=resolveCurrentLightning({...ops,atisSourceIsCurrent},weather.currentLightning);
   const delivery=retainedOps?"saved":feedResult.value.downloaded===pages?"pages":"repository";
   return {weather,metarValid,tafValid,modelValid,windValid,feedReached,retainedOps,validatedOps:Boolean(snapshot),opsSnapshot:snapshot,delivery};
 }
@@ -539,7 +541,14 @@ export default function Home() {
     observedAt:now.toISOString(),
     raw:"DEBUG"
   }:null;
-  const effectiveWind=modeWind??numericWind??weather.currentWind;
+  const atisWindContext=weather.wxAlertSourceContext;
+  const observedWind=windAtDisplayTime(weather.currentWind,{
+    text:weather.rawMetar,observedAt:weather.metarObsIso,fetchStatus:weather.metarFetchStatus
+  },now.getTime(),{
+    text:atisWindContext?.rawAtis,observedAt:atisWindContext?.atisObservedAt,fetchStatus:atisWindContext?.atisStatus,
+    sourceIsCurrent:atisWindContext?.retained?false:atisWindContext?.atisSourceIsCurrent
+  })??FALLBACK_WIND;
+  const effectiveWind=modeWind??numericWind??observedWind;
   const effWindDir=effectiveWind.directionDegrees;
   const effWindSpd=effectiveWind.speedKt;
   const effGust=effectiveWind.gustKt;
@@ -820,7 +829,7 @@ export default function Home() {
     <div className="sky" aria-hidden="true">{solarReady&&<div className="solar-wallpaper-stack">{solarLayers.map((layer,index)=><i key={layer.src} className="solar-wallpaper-plate" data-scene={layer.scene} data-weight={layer.weight.toFixed(5)} style={{backgroundImage:`url(${layer.src})`,opacity:solarAlphas[index]}}/>)}</div>}<i className="sky-base" style={{backgroundImage:`url(${imageBase}/assets/backgrounds/${aScene}.png)`,opacity:active==="a"?1:0}}/><i className="sky-base" style={{backgroundImage:`url(${imageBase}/assets/backgrounds/${bScene}.png)`,opacity:active==="b"?1:0}}/><i className="cloud-field"><i className="cloud-layer cl-high"/><i className="cloud-layer cl-mid"/><i className="cloud-layer cl-low"/></i><RunwaySceneLights poleScene={poleScene} nightActive={phase==="night"} night={continuousSolar?lighting.night:phase==="night"?1:0}
       category={observedLightingWeather?flightCat.cat:"UNAVAILABLE"} observedWeather={lightingPhenomena}
       foggy={lightingFog} wet={lightingWet} snow={lightingSnow} vis={observedLightingWeather?effVisibility:null} intensity={fx.intensity}/><PrecipCanvas solarLayers={solarReady?solarLayers:undefined} solarFilter={solarReady?solarFilter:undefined} nightStrength={continuousSolar?lighting.night:undefined} warmStrength={continuousSolar?lighting.warm:undefined} phase={phase} spec={fxSpec} atmosphere={atmosphere} backgroundSrc={`${imageBase}/assets/backgrounds/${activeWallpaper}.png`} paused={false} night={phase==="night"}/><i className="obscuration-field"><b/><b/><b/></i>{activeFlyby && !flybyPaused && debugFlybyEnabled !== false && (<i className="air-traffic"><span className={`flyby flyby-${activeFlyby.direction}`} key={activeFlyby.id} style={{top:`${activeFlyby.top}%`,animationDuration:`${activeFlyby.duration}s`}}><span className="c17-photo-container"><img src={`${imageBase}/assets/c17-source-${activeFlyby.direction}.png`} alt="C-17 Globemaster III" className="c17-photo-img" /><span className="c17-photo-lights"><i className="beacon-tail-red"/><i className="beacon-belly-red"/><i className="nav-port-red"/><i className="nav-starboard-green"/><i className="strobe-wing-white port"/><i className="strobe-wing-white starboard"/></span></span></span></i>)}<i className="lightning-layer"><i className="lightning-glow"/><i className="lightning-horizon-glow"/><i className="lightning-bolt-overlay" style={{backgroundImage:`url(${imageBase}/lightning-bolt-isolated.png)`}}/></i><i className="pavement-reflection"/></div>
-    <SceneryWindsock wind={weather.currentWind} nowMs={now.getTime()} reduced={reduced} />
+    <SceneryWindsock wind={observedWind} nowMs={now.getTime()} reduced={reduced} />
     <div className="shade"/>
     <HolidayDisplay now={now.getTime()} imageBase={imageBase} night={phase==="night"}
       enabled={!reduced&&clock.source!=="SYSTEM CLOCK"&&(clock.source!=="PREVIEW"||clock.estimatedOffsetMs!==null)}

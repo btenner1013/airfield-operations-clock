@@ -101,8 +101,8 @@ test("clock advances ATIS age and label without expiring the last report", () =>
   assert.equal(strip(later, "18R/36L").state, "closed");
   assert.deepEqual(strip(later, "18R/36L").closureSources, ["ATIS"]);
   const observed = Date.parse(snapshot.atisObservedAt);
-  assert.equal(resolveRunwayOperations(snapshot, observed + 90 * 60000).atisCurrent, true);
-  assert.equal(resolveRunwayOperations(snapshot, observed + 90 * 60000 + 1).atisLastKnown, true);
+  assert.equal(resolveRunwayOperations(snapshot, observed + 60 * 60000 - 1).atisCurrent, true);
+  assert.equal(resolveRunwayOperations(snapshot, observed + 60 * 60000).atisLastKnown, true);
 });
 test("equipment or taxiway closure text does not close a runway", () => {
   const result = resolve({ atisReportedClosedRunways: null, runwayClosureNotams: [{ text: "ILS RWY 36R OTS. TWY M CLSD", effectiveStart: "202610161300", effectiveEnd: "202610161930" }] });

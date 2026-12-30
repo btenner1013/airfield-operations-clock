@@ -62,10 +62,10 @@ test('explicit legacy observations and forecast windows route without inventing 
 test('stale or future-dated source keeps warning but never regains freshness from fetch time',()=>{
  for(const c of [{...context,metarObservedAt:'2026-11-03T21:00:00Z'},{...context,metarObservedAt:'2026-11-04T01:00:00Z'},{...context,metarStatus:'USED_LAST_GOOD'}]) {const r=routed(rain,null,{text:rain.displayText},c);assert.equal(r.current[0].stale,true);assert.equal(r.current[0].text,'RA METAR');}
 });
-test('source expiry applies its own METAR75/ATIS90 minute limit',()=>{
+test('source expiry applies its own METAR75/ATIS60 minute limit',()=>{
  const c={...context,metarObservedAt:'2026-11-03T22:35:00Z',atisObservedAt:'2026-11-03T22:35:00Z'};
  assert.equal(routed(rain,null,{text:rain.displayText},c).current[0].stale,true);
- const atis={...rain,displayText:'RA ATIS',sources:['ATIS']};assert.equal(routed(atis,null,{text:atis.displayText},c).current[0].stale,false);
+ const atis={...rain,displayText:'RA ATIS',sources:['ATIS']};assert.equal(routed(atis,null,{text:atis.displayText},c).current[0].stale,true);
 });
 test('unknown or malformed provenance stays time-unverified and never borrows METAR for ATIS',()=>{
  for(const c of [{},null,{metarObservedAt:'bad'},{metarObservedAt:'2026-11-03 23:53'},{metarObservedAt:12}]) {const r=routed(rain,null,{text:rain.displayText},c);assert.equal(r.current[0].sourceTime,null);assert.equal(r.current[0].stale,false);}

@@ -40,7 +40,7 @@ export default function WindInstrument({ wind, nowMs, reduced }: { wind: Current
       </div>
       <div className="wind-reading">
         <span className="wind-from-label">{directional ? `FROM ${model.cardinal}` : model.state === "variable" ? "DIRECTION" : model.state === "calm" ? "WIND" : "WIND DATA"}</span>
-        <strong className="wind-bearing">{unavailable ? model.state === "stale" ? "STALE" : "—" : model.degrees}</strong>
+        <strong className="wind-bearing">{model.state === "stale" && model.speed === "—" ? "STALE" : model.degrees}</strong>
         <div className="wind-speed"><strong>{model.speed}</strong><span>KT</span></div>
         {model.gust !== null && <span className={`wind-gust wind-gust-${model.gustColor}`}><strong>G {model.gust}</strong><span>KT</span></span>}
       </div>

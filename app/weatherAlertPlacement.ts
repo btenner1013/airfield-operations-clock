@@ -1,4 +1,5 @@
 import { resolveWxAlertDisplay, type WxAlertDisplay, type WxAlertDisplayInput } from "./alertPresentation.ts";
+import { isOperationalAtisAge } from "./atisAge.ts";
 
 export type WeatherAlertScope = "current" | "forecast" | "unverified";
 export type WeatherAlertSourceContext = {
@@ -46,7 +47,8 @@ function observation(alert: Record<string, unknown>, display: WxAlertDisplay, sc
   const sourceTime = validTime && new Date(validTime).toISOString().slice(0,16) === validTime.replace(" ","T").slice(0,16) ? validTime : null;
   const age = sourceTime ? (nowMs - Date.parse(sourceTime)) / 60000 : NaN;
   const stale = context.retained === true || /STALE|LAST_GOOD|ERROR|FAILED|UNAVAILABLE/.test(text(status).toUpperCase()) ||
-    Number.isFinite(age) && (age < -5 || age >= (source === "ATIS" ? 90 : 75));
+    (source === "ATIS" ? !isOperationalAtisAge(age) || context.atisSourceIsCurrent === false || text(status).toUpperCase() !== "OK"
+      : Number.isFinite(age) && (age < -5 || age >= 75));
   return { sourceTime, stale, observationSource: source };
 }
 
@@ -88,7 +90,7 @@ function boardAlertText(alert: Record<string, unknown>, display: WxAlertDisplay,
   const elapsed = obs.sourceTime ? (nowMs - Date.parse(obs.sourceTime)) / 60000 : NaN;
   const onField = observedCode && code.split("/").every(token => !/^[-+]?(?:VC|RE|LLWS)/.test(token));
   const now = onField && label && !obs.stale && text(status).toUpperCase() === "OK"
-    && (!isAtis || context.atisSourceIsCurrent === true) && elapsed >= -5 && elapsed < (isAtis ? 60 : 75);
+    && (isAtis ? context.atisSourceIsCurrent === true && isOperationalAtisAge(elapsed) : elapsed >= -5 && elapsed < 75);
   const mixed = observedDrizzleMistLabel(code, isAtis ? context.rawAtis : context.rawMetar, obs.sourceTime);
   const plain = mixed || ({BR:"MIST","-DZ":"LT DRIZZLE",DZ:"DRIZZLE","+DZ":"HVY DRIZZLE"} as Record<string,string>)[code];
   return now ? `${plain || observedCode} NOW` : mixed || label;

@@ -1,4 +1,5 @@
 import { parseAviationSky, type AviationSky } from "./aviationWeatherPriority.ts";
+import { ATIS_OPERATIONAL_MINUTES } from "./atisAge.ts";
 import { reportedFlightCategory } from "./currentSky.ts";
 import { parseMetarObservedAt } from "./weatherRefresh.ts";
 import type { Weather } from "./weatherTypes";
@@ -27,9 +28,11 @@ export type CurrentWeatherReadings = {
 // Two normal ten-minute updater cadences. A delay affects freshness, not
 // the historical comparison attached to a displayed observation.
 export const OPS_CURRENT_JSON_MAX_AGE_MINUTES = 20;
+// Display evidence and C-17 eligibility have separate lifetimes. This does
+// not authorize runway, wind, alert or current observation use after cutoff.
 const SOURCE_MAX_AGE_MINUTES = { METAR:75, ATIS:90 };
-const CURRENT_VISIBILITY_MAX_AGE_MINUTES = { METAR:55, ATIS:60 };
-const ATIS_UNLIMITED_MAX_AGE_MINUTES = 60;
+const CURRENT_VISIBILITY_MAX_AGE_MINUTES = { METAR:55, ATIS:ATIS_OPERATIONAL_MINUTES };
+const ATIS_UNLIMITED_MAX_AGE_MINUTES = ATIS_OPERATIONAL_MINUTES;
 const object = (value:unknown):Record<string,unknown> => value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const string = (value:unknown):string|null => typeof value==="string"&&value.trim()?value.trim():null;
 const number = (value:unknown):number|null => typeof value==="number"&&Number.isFinite(value)?value:null;

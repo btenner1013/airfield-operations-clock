@@ -31,6 +31,7 @@ test("legacy Ops Board palette and keyframes remain available to the shared warn
 import ts from 'typescript';
 import {NO_LIGHTNING,parseCurrentLightning,lightningForAnimation,lightningAnimationEligible} from '../app/lightning.ts';
 import {resolveLightningDisplay} from '../app/alertPresentation.ts';
+import {lightningReportForDisplay} from '../app/currentWeatherPresentation.ts';
 const helper=page.slice(page.indexOf('function resolveCurrentLightning('),page.indexOf('async function getWeather('));
 const normalize=new Function('NO_LIGHTNING',ts.transpileModule(helper,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText+';return resolveCurrentLightning;')(NO_LIGHTNING);
 const atisOps={lightningSource:'ATIS',atisObservedZ:'2026-11-01T07:54:00Z',atisFetchStatus:'OK',metarObservedZ:'2026-11-01T07:00:00Z',metarFetchStatus:'OK'};
@@ -56,6 +57,24 @@ test('stale ATIS threat remains visibly a threat while illustrative lightning an
  const r=normalize({...atisOps,atisFetchStatus:'STALE_SOURCE',lightningSeverity:'station',lightning:'TS OVER FIELD',lightningTone:'red',lightningFlash:true},NO_LIGHTNING);
  assert.equal(r.isStale,true);assert.equal(lightDisplay(r).colorClass,'lightning-red');assert.equal(lightDisplay(r).isStale,true);
  assert.equal(lightningAnimationEligible(lightningForAnimation(r,null,Date.parse('2026-11-01T08:30:00Z'))),false);
+});
+
+test('ATIS lightning keeps its own observation age even if a newer METAR exists',()=>{
+ const data={...atisOps,lightningSeverity:'station',lightning:'TS OVER FIELD',lightningTone:'red',lightningFlash:true};
+ const report=normalize(data,NO_LIGHTNING), observed=Date.parse(atisOps.atisObservedZ);
+ for(const age of [59,60,61,89,90,91]){
+  const now=observed+age*60000, metar=new Date(now).toISOString();
+  const visible=lightningReportForDisplay(report,metar,now);
+  assert.equal(visible.isStale,age>=60);
+  assert.equal(visible.sourceTime,atisOps.atisObservedZ);
+  assert.equal(lightDisplay(visible).colorClass,'lightning-red');
+  assert.equal(lightningAnimationEligible(lightningForAnimation(report,metar,now)),age<60);
+ }
+ assert.equal(normalize({...data,lastKnownGoodUsed:{atis:true}},NO_LIGHTNING).isStale,true);
+ assert.equal(normalize({...data,atisFetchStatus:'USED_LAST_GOOD'},NO_LIGHTNING).isStale,true);
+ const absent={...report,sourceTime:null};
+ assert.equal(lightningForAnimation(absent,atisOps.atisObservedZ,observed).isStale,true);
+ assert.equal(lightningReportForDisplay(absent,atisOps.atisObservedZ,observed).isStale,true);
 });
 
 test('missing Ops lightning classification retains raw METAR warning rather than creating an all-clear',()=>{

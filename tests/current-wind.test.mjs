@@ -198,13 +198,13 @@ test("last-known calm stays out of current wind when METAR is absent or its real
   }
 });
 
-test("freshness boundaries are inclusive and source ages cannot manufacture mixed observations", () => {
+test("ATIS expires at 60 minutes and METAR keeps its existing inclusive cutoff", () => {
   const atisBoundary = resolveCurrentWind({
     now,
     atis: candidate("WIND 300 AT 5", "2026-08-05T18:30:00.000Z", "OK", 90),
     metar: null,
   });
-  assert.equal(atisBoundary?.source, "ATIS");
+  assert.equal(atisBoundary, null);
   assert.equal(resolveCurrentWind({
     now, atis: candidate("WIND 300 AT 5", "2026-08-05T18:30:00.000Z", "OK", 90),
     metar: candidate("METAR KMEM 051950Z 21008KT 10SM CLR", metarTime),

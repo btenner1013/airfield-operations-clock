@@ -1,3 +1,5 @@
+import { ATIS_OPERATIONAL_MINUTES, isOperationalAtisAge } from "./atisAge.ts";
+
 /** Reported operations only: wind never selects a runway. */
 export type RunwayEnd = "18R" | "36L" | "18C" | "36C" | "18L" | "36R" | "09" | "27";
 export const MEM_RUNWAYS = [
@@ -6,7 +8,7 @@ export const MEM_RUNWAYS = [
   { id: "18L/36R", ends: ["18L", "36R"] },
   { id: "09/27", ends: ["09", "27"] },
 ] as const;
-export const ATIS_OPERATIONS_CURRENT_MINUTES = 90;
+export const ATIS_OPERATIONS_CURRENT_MINUTES = ATIS_OPERATIONAL_MINUTES;
 export const NOTAM_OPERATIONS_CURRENT_MINUTES = 90;
 export type RunwayClosure = Readonly<{
   ends: readonly RunwayEnd[];
@@ -205,14 +207,14 @@ export function normalizeRunwayOperations(payload: unknown, notamPayload: unknow
   };
 }
 
-function current(time: string | null, status: string | null, source: string | null, now: number, maxMinutes: number): boolean {
+function current(time: string | null, status: string | null, source: string | null, now: number, kind: "ATIS" | "NOTAM"): boolean {
   if (status?.toUpperCase() !== "OK" || !source || /CACHE|STALE|LAST.?KNOWN|FALLBACK/i.test(source)) return false;
   const age = time ? (now - Date.parse(time)) / 60000 : NaN;
-  return Number.isFinite(age) && age >= -5 && age <= maxMinutes;
+  return kind === "ATIS" ? isOperationalAtisAge(age) : age >= -5 && age <= NOTAM_OPERATIONS_CURRENT_MINUTES;
 }
 
 function currentNotams(bundle: RunwayNotams, now: number): boolean {
-  return current(bundle.notamAcquiredAt, bundle.notamFetchStatus, bundle.notamSource, now, NOTAM_OPERATIONS_CURRENT_MINUTES);
+  return current(bundle.notamAcquiredAt, bundle.notamFetchStatus, bundle.notamSource, now, "NOTAM");
 }
 
 function possibleClosures(a: RunwayNotams | null | undefined, b: RunwayNotams): RunwayClosure[] {
@@ -303,7 +305,7 @@ export function resolveRunwayOperations(snapshot: RunwayOperationsSnapshot | nul
   const data = snapshot || normalizeRunwayOperations(null);
   const nowMs = now instanceof Date ? now.getTime() : now;
   const atisAvailable = usableAtis(data, nowMs);
-  const atisCurrent = atisAvailable && !data.atisSourceRejected && current(data.atisObservedAt, data.atisFetchStatus, data.atisSource, nowMs, ATIS_OPERATIONS_CURRENT_MINUTES);
+  const atisCurrent = atisAvailable && !data.atisSourceRejected && current(data.atisObservedAt, data.atisFetchStatus, data.atisSource, nowMs, "ATIS");
   const notamsCurrent = currentNotams(data, nowMs);
   const runways = MEM_RUNWAYS.map(({ id, ends }): ResolvedRunway => {
     const belongs = (end: RunwayEnd) => (ends as readonly RunwayEnd[]).includes(end);
@@ -313,7 +315,7 @@ export function resolveRunwayOperations(snapshot: RunwayOperationsSnapshot | nul
     const observed = data.atisObservedAt ? Date.parse(data.atisObservedAt) : NaN;
     // An explicit and recent reopening can change the summary, but it does
     // not cancel the original NOTAM or imply controller clearance.
-    const reopened = !atisClosed && atisCurrent && nowMs >= observed && nowMs - observed < 60 * 60000 &&
+    const reopened = !atisClosed && atisCurrent && nowMs >= observed &&
       !!data.reopened?.some(belongs) && notamsCurrent && effective.length > 0 &&
       relevant.every(closure => closure.effectiveStart && closure.effectiveEnd) &&
       effective.every(closure => Date.parse(closure.effectiveStart!) <= observed);

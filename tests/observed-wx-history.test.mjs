@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { selectOpsWeatherSnapshot, restoreOpsWeatherSnapshot } from '../app/opsWeatherFeed.ts';
-import { resolveCurrentWind, resolveCurrentWindDisplay } from '../app/currentWind.ts';
+import { resolveCurrentWind, resolveCurrentWindDisplay, windAtDisplayTime } from '../app/currentWind.ts';
+import { buildWindCompassModel } from '../app/windCompass.ts';
 import { hasCurrentFlightSources, normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveReportedFlight } from '../app/currentWeatherTrends.ts';
 import { flybyPolicy } from '../app/flyby.ts';
 import { classifyPublishedMetarFreshness } from '../app/weatherRefresh.ts';
@@ -207,7 +208,11 @@ test('aged clear and non-ceiling layers need positive evidence from the selected
 
 test('Dec 26 18:10Z ATIS Quebec is valid for a VFR pass even though strict visibility has expired', () => {
   const row = replay(gustyQuebec, '26T18:10');
-  assert.deepEqual([row.reported.category.cat,row.reported.visibility.display,row.reported.ceiling.display,row.windText],
+  assert.equal(row.wind,null,'neither source is operationally current');
+  const lastWind=windAtDisplayTime(row.wind,{text:gustyQuebec.metar,observedAt:gustyQuebec.metarObservedZ},row.now,
+    {text:gustyQuebec.atisText,observedAt:gustyQuebec.atisObservedZ,fetchStatus:gustyQuebec.atisFetchStatus});
+  assert.equal(buildWindCompassModel(lastWind,row.now).state,'stale');
+  assert.deepEqual([row.reported.category.cat,row.reported.visibility.display,row.reported.ceiling.display,resolveCurrentWindDisplay(lastWind).primary],
     ['VFR','10 SM','25,000 FT','190 @ 15 G25']);
   assert.equal(row.current.visibility, null);
   assert.equal(row.current.trends.visibility, null);

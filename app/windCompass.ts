@@ -1,4 +1,4 @@
-import { ATIS_WIND_CURRENT_MINUTES, METAR_WIND_CURRENT_MINUTES, type CurrentWindRecord } from "./currentWind.ts";
+import { ATIS_WIND_DISPLAY_MINUTES, isCurrentWindAge, type CurrentWindRecord } from "./currentWind.ts";
 
 export type WindCompassState = "directional" | "variable" | "calm" | "stale" | "unavailable";
 export type WindColorCue = "neutral" | "green" | "yellow" | "red";
@@ -61,11 +61,21 @@ export function buildWindCompassModel(wind: CurrentWindRecord | null, nowMs: num
   if (!Number.isFinite(age) || age < -5) return { ...empty, observation: `${wind.source} · TIME UNVERIFIED` };
   const time = new Date(observed).toISOString().slice(11, 16).replace(":", "") + "Z";
   const observation = `${wind.source} · ${time}`;
-  const maxAge = wind.source === "ATIS" ? ATIS_WIND_CURRENT_MINUTES : METAR_WIND_CURRENT_MINUTES;
-  if (age > maxAge) return {
-    ...empty, state: "stale", observation: `${observation} · STALE`,
-    description: `Current wind unavailable. Last ${wind.source} observation at ${time} is stale, ${Math.floor(age)} minutes old.`,
-  };
+  if (!isCurrentWindAge(wind.source, age)) {
+    const stale: WindCompassModel = {
+      ...empty, state: "stale", observation: `${observation} · STALE`,
+      description: `Current wind unavailable. Last ${wind.source} observation at ${time} is stale, ${Math.floor(age)} minutes old.`,
+    };
+    if (wind.source !== "ATIS" || age > ATIS_WIND_DISPLAY_MINUTES || !validSpeed(wind.speedKt) ||
+        (wind.gustKt !== null && !validSpeed(wind.gustKt))) return stale;
+    const degrees = wind.directionType === "calm" ? "CALM" : wind.directionType === "variable" ? "VRB" :
+      validDegrees(wind.directionDegrees) ? degreesLabel(wind.directionDegrees) : null;
+    if (!degrees) return stale;
+    const speed = String(wind.speedKt).padStart(2, "0");
+    const gust = wind.gustKt === null ? null : String(wind.gustKt).padStart(2, "0");
+    return { ...stale, degrees, speed, gust,
+      description: `${stale.description} ${degrees}, ${speed} knots${gust ? `, gusting ${gust} knots` : ""}.` };
+  }
   if (!validSpeed(wind.speedKt) || (wind.gustKt !== null && !validSpeed(wind.gustKt))) return empty;
   const speed = String(Math.round(wind.speedKt)).padStart(2, "0");
   const gust = wind.gustKt === null ? null : String(Math.round(wind.gustKt)).padStart(2, "0");

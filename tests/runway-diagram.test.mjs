@@ -321,6 +321,11 @@ const cue=(data=input,at=time)=>renderToStaticMarkup(React.createElement(cueModu
 test('compact ATIS cue labels fresh, stale, failed-retained, and missing provenance',()=>{
  assert.match(cue({...input,atisLetter:'U'}),/ATIS U · 6m ago/);
  assert.match(cue(input,time+2*60*60000),/2h 6m ago · STALE/);
+ for(const minutes of [59,60,61,89,90,91]){
+   const text=cue(input,Date.parse(input.atisObservedZ)+minutes*60000);
+   assert.equal(text.includes('LAST KNOWN'),minutes>=60&&minutes<90);
+   assert.equal(text.includes('STALE'),minutes>=90);
+ }
  assert.match(cue({...input,lastKnownGoodUsed:{atis:true}}),/LAST KNOWN/);
  assert.match(cue(null),/ATIS UNAVAILABLE/);
  assert.match(cue(input,time+2*86400000),/2d 0h ago · STALE/);

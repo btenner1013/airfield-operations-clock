@@ -1,5 +1,5 @@
 import { retainReportedTemperature } from "./reportedTemperature.ts";
-import { ATIS_WIND_CURRENT_MINUTES, METAR_WIND_CURRENT_MINUTES, type CurrentWindRecord } from "./currentWind.ts";
+import { isCurrentWindAge, type CurrentWindRecord } from "./currentWind.ts";
 import { matchPeriodPrecipitation } from "./futureWeather.ts";
 import { mergeRunwayOperations, restoreRunwayOperations, type RunwayOperationsSnapshot } from "./runwayOperations.ts";
 import type { Weather, WeatherFetchResult } from "./weatherTypes";
@@ -129,8 +129,7 @@ function isObservedWind(value:unknown):value is CurrentWindRecord {
 export function isCurrentObservedWind(value:unknown, referenceIso:string|null):value is CurrentWindRecord {
   if(!isObservedWind(value)||!validDate(value.observedAt)||!validDate(referenceIso)) return false;
   const ageMinutes=(Date.parse(referenceIso)-Date.parse(value.observedAt))/60000;
-  const maximum=value.source==="ATIS"?ATIS_WIND_CURRENT_MINUTES:METAR_WIND_CURRENT_MINUTES;
-  return ageMinutes>=-5&&ageMinutes<=maximum;
+  return isCurrentWindAge(value.source,ageMinutes);
 }
 
 function preserve(target:Weather, previous:Weather, keys:(keyof Weather)[]) {

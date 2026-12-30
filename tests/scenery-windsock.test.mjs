@@ -32,7 +32,8 @@ test('calm has stationary fabric; VRB, stale, model and missing do not fabricate
 });
 test('live wiring uses actual observation, not debug override; perspective caveat is accessible',()=>{
  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
- assert.match(page,/<SceneryWindsock wind=\{weather.currentWind\}/);
+ assert.match(page,/const observedWind=windAtDisplayTime\(weather.currentWind,/);
+ assert.match(page,/<SceneryWindsock wind=\{observedWind\}/);
  assert.match(render(wind('36008KT')),/not calibrated to the runway photograph/);
  assert.doesNotMatch(render(wind('36008KT')),/The arrow/);
 });

@@ -1,4 +1,5 @@
 import { readWindShearAtis, type WindShearAtisInput } from "./windShear.ts";
+import { ATIS_OPERATIONAL_MINUTES } from "./atisAge.ts";
 
 type Source = "METAR" | "SPECI" | "ATIS";
 type Reading = {runway:string;range:string};
@@ -55,7 +56,7 @@ export function readRvrObservations(input:RvrInput):RvrObservation[] {
 
 export function currentRvr(reports:RvrObservation[]|undefined,now:number) {
   const current=Array.isArray(reports)&&Number.isFinite(now)?reports.filter(r=>r&&Array.isArray(r.rows)&&Number.isFinite(r.time)&&
-    now>=r.time-5*60000&&now-r.time<(r.source==="ATIS"?60:75)*60000):[];
+    now>=r.time-5*60000&&now-r.time<(r.source==="ATIS"?ATIS_OPERATIONAL_MINUTES:75)*60000):[];
   // Same conservative, per-runway selection as the Ops Board. Keep the
   // complete range and timestamp from the winning report, not mixed endpoints.
   const boundRank:Record<string,number>={M:0,"":1,P:2};
