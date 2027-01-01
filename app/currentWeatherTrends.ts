@@ -3,6 +3,7 @@ import { ATIS_OPERATIONAL_MINUTES } from "./atisAge.ts";
 import { reportedFlightCategory } from "./currentSky.ts";
 import { parseMetarObservedAt } from "./weatherRefresh.ts";
 import type { Weather } from "./weatherTypes";
+import { comfortLabel, feelsLike } from "./thermalComfort.ts";
 import type { ReportedTemperature } from "./reportedTemperature";
 
 export type TrendDirection = "up" | "down" | "steady";
@@ -22,6 +23,8 @@ export type CurrentOpsWeatherSnapshot = {
 export type CurrentWeatherTrends = Record<CurrentTrendMetric,TrendComparison|null>;
 type CurrentReading<T> = { value:T; display:string; title:string };
 export type CurrentWeatherReadings = {
+  humidity:CurrentReading<number>|null;
+  comfort:ReturnType<typeof comfortLabel>; feelsLike:ReturnType<typeof feelsLike>|null;
   usesOps:boolean; feedDelayed:boolean; ceiling:CurrentReading<CeilingReading>|null; visibility:CurrentReading<number>|null; temperature:CurrentReading<number>|null; dewPoint:CurrentReading<number>|null; trends:CurrentWeatherTrends;
 };
 
@@ -277,9 +280,18 @@ export function hasCurrentFlightSources(weather:Weather,nowMs:number):boolean {
     (metric.source.source!=="ATIS"||weather.wxAlertSourceContext?.atisSourceIsCurrent===true));
 }
 
+// Preserve a missing sample through cache round trips. Legacy snapshots used
+// zero as a placeholder (including Math.round(null)), so it has no provenance.
+export function modelHumidity(raw:unknown,observedAt:unknown):CurrentReading<number>|null {
+  const rh=inRange(raw,0,100), at=timestamp(observedAt);
+  if(rh===null||!at||Math.round(rh)===0) return null;
+  const value=Math.round(rh);
+  return {value,display:String(value),title:`Open-Meteo model ${at}`};
+}
+
 /** Recheck generation and each selected observation on every render, including after sleep. */
-export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simulated=false):CurrentWeatherReadings {
-  const snapshot=weather.currentOpsWeather,result:CurrentWeatherReadings={usesOps:!simulated&&snapshot!==undefined,feedDelayed:false,ceiling:null,visibility:null,temperature:null,dewPoint:null,trends:emptyTrends()};
+export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simulated=false,wind=weather.currentWind):CurrentWeatherReadings {
+  const snapshot=weather.currentOpsWeather,result:CurrentWeatherReadings={usesOps:!simulated&&snapshot!==undefined,feedDelayed:false,ceiling:null,visibility:null,temperature:null,dewPoint:null,humidity:null,comfort:null,feelsLike:null,trends:emptyTrends()};
   if(simulated||!snapshot||weather.requestStatus==="ERROR"||weather.feedStatus==="OFFLINE") return result;
   // Missing/malformed/future generations are not evidence. An older generation can
   // still contain a current METAR/ATIS; never renew that observation's own age.
@@ -300,6 +312,25 @@ export function resolveCurrentWeatherReadings(weather:Weather,nowMs:number,simul
   result.temperature=read(snapshot.temperature,"actual temperature",temp===null?null:String(Math.round(temp*9/5+32)));
   const dewPoint=snapshot.dewPoint;
   if(dewPoint?.value!=null) result.dewPoint=read(dewPoint,"dew point",String(Math.round(dewPoint.value*9/5+32))+"°F");
+  // Use the selected tempDp pair before rounding to Fahrenheit. Retained
+  // temperature and the longer ATIS display lifetime cannot renew humidity.
+  const source=snapshot.temperature.source;
+  const t=inRange(result.temperature?.value,-100,60),td=inRange(result.dewPoint?.value,-100,60);
+  const context=weather.wxAlertSourceContext;
+  if(t!==null&&source?.observedAt&&!context?.retained&&
+     (source.source!=="ATIS"||context?.atisSourceIsCurrent!==false&&usableSource(source,updatedAt,nowMs,ATIS_OPERATIONAL_MINUTES))) {
+    let rh:number|null=null;
+    if(td!==null&&td<=t&&source.source===dewPoint.source?.source&&source.observedAt===dewPoint.source.observedAt&&
+       (source.source!=="ATIS"||usableSource(dewPoint.source,updatedAt,nowMs,ATIS_OPERATIONAL_MINUTES))) {
+      // Magnus saturation vapor pressure ratio over water.
+      const exponent=(c:number)=>17.625*c/(243.04+c);
+      rh=100*Math.exp(exponent(td)-exponent(t));
+      const value=Math.round(rh);
+      result.humidity={value,display:String(value),title:`Calculated from ${source.source} ${source.observedAt}`};
+      result.comfort=comfortLabel(td*9/5+32);
+    }
+    result.feelsLike=feelsLike(t*9/5+32,rh,wind,context,source.observedAt,nowMs);
+  }
   for(const metric of ["ceiling","visibility","temperature"] as const) {
     if(result[metric]&&!result.feedDelayed)result.trends[metric]=reportedComparison(snapshot,metric);
   }

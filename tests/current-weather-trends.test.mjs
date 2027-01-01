@@ -438,11 +438,11 @@ test('a different retained report never inherits a trend from a matching numeric
  assert.deepEqual(resolveDisplayTrends(snapshot,now,null,null,null),none);
 });
 
-test('page uses JSON readouts/category without changing enhanced METAR sky, feels-like, or forecast winds',()=>{
+test('page uses JSON readouts and observed wind for feels-like without changing METAR sky or forecast winds',()=>{
  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
  assert.match(page,/currentOpsWeather:normalizeCurrentOpsWeather\(ops\)/);
  assert.doesNotMatch(page,/advanceCurrentTrendHistory|setCurrentTrendHistory|currentTrendClockRef/);
- assert.match(page,/resolveCurrentWeatherReadings\(weather,now.getTime\(\),currentPresentation.simulated\|\|clock.source==="PREVIEW"\)/);
+ assert.match(page,/resolveCurrentWeatherReadings\(weather,now.getTime\(\),currentPresentation.simulated\|\|clock.source==="PREVIEW",observedWind\)/);
  assert.match(page,/currentReadings\.usesOps \? "CURRENT WEATHER"/);
  assert.equal((page.match(/<CurrentWeatherTrend /g)||[]).length,3);
  assert.match(page,/resolveDisplayTrends\(weather\.currentOpsWeather\?\?lastOpsReport,now.getTime\(\),displayedReport/);
@@ -505,7 +505,7 @@ test('weather card explicitly marks the delayed JSON while preserving feels-like
  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
  assert.match(page,/currentReadings.feedDelayed \? "FEED DELAYED"/);
  assert.match(page,/currentReadings.feedDelayed \? "stale"/);
- assert.match(page,/FEELS LIKE<\/span><strong>\{!modelMetricsAvailable \? "—" : weather.feelsLikeF\}/);
+ assert.match(page,/FEELS LIKE<\/span><strong title=\{currentReadings\.feelsLike\?\.title\}>\{currentReadings\.feelsLike\?\.display\?\?"—"\}/);
 });
 
 test('ATIS temperature priority and restrictive METAR visibility remain exactly as selected by Ops Board',()=>{

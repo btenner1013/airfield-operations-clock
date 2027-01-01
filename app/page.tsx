@@ -40,7 +40,7 @@ import { buildFutureWxEvents, futureWxTime } from "./futureWxEvents";
 import SolarLunarInstrument from "./SolarLunarInstrument";
 import BirdWatchGlyph from "./BirdWatchGlyph";
 import CurrentWeatherTrend from "./CurrentWeatherTrend";
-import { hasCurrentFlightSources, normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveDisplayTrends, resolveReportedFlight } from "./currentWeatherTrends";
+import { hasCurrentFlightSources, modelHumidity, normalizeCurrentOpsWeather, resolveCurrentWeatherReadings, resolveDisplayTrends, resolveReportedFlight } from "./currentWeatherTrends";
 import OperationalWarning from "./OperationalWarning";
 import { resolveWeatherAlertPlacement } from "./weatherAlertPlacement";
 import { describeForecastSources, formatForecastWind } from "./forecastPresentation";
@@ -64,7 +64,7 @@ const CONFIG = { title:"AIRFIELD OPERATIONS", airportCode:"KMEM", locationName:"
   // Re-derive with: https://api.weather.gov/points/35.0424,-89.9767 -> properties.forecastHourly
   nwsHourlyUrl:"https://api.weather.gov/gridpoints/MEG/45,62/forecast/hourly" };
 const FALLBACK_WIND:CurrentWindRecord={directionType:"calm",directionDegrees:null,speedKt:0,gustKt:null,variableFromDegrees:null,variableToDegrees:null,source:"MODEL",observedAt:null,raw:"00000KT"};
-const FALLBACK: Weather = { temperatureF:84, feelsLikeF:84, condition:"neutral", description:"Weather unavailable", currentWind:FALLBACK_WIND, humidity:0, sunriseLocal:"--:--", sunsetLocal:"--:--", solarDays:[], observationTime:"", forecast:[], operationalWeather:null, currentLightning:{...NO_LIGHTNING}, tafHazards:[], wxAlertText:"", wxAlertTone:"none", wxAlertPulse:false, wxAlertFlash:false, wxAlertVisible:false, birdRisk:"UNAVAILABLE", birdBasis:"—", birdUpdated:"—", source:"MODEL", cloudCoverage:"CLR", cloudBaseFt:null, visibilitySm:null, phenomena:[], metarObsIso:null, tafIssueIso:null, tafValidStartIso:null, tafValidEndIso:null, metarFetchStatus:"UNKNOWN", tafFetchStatus:"UNKNOWN", bwcFetchStatus:"UNKNOWN", feedStatus:"DEGRADED", requestStatus:"IDLE", lastRefreshAttemptIso:null, lastRefreshSuccessIso:null, feedError:"NO DATA" };
+const FALLBACK: Weather = { temperatureF:84, feelsLikeF:84, condition:"neutral", description:"Weather unavailable", currentWind:FALLBACK_WIND, humidity:null, sunriseLocal:"--:--", sunsetLocal:"--:--", solarDays:[], observationTime:"", forecast:[], operationalWeather:null, currentLightning:{...NO_LIGHTNING}, tafHazards:[], wxAlertText:"", wxAlertTone:"none", wxAlertPulse:false, wxAlertFlash:false, wxAlertVisible:false, birdRisk:"UNAVAILABLE", birdBasis:"—", birdUpdated:"—", source:"MODEL", cloudCoverage:"CLR", cloudBaseFt:null, visibilitySm:null, phenomena:[], metarObsIso:null, tafIssueIso:null, tafValidStartIso:null, tafValidEndIso:null, metarFetchStatus:"UNKNOWN", tafFetchStatus:"UNKNOWN", bwcFetchStatus:"UNKNOWN", feedStatus:"DEGRADED", requestStatus:"IDLE", lastRefreshAttemptIso:null, lastRefreshSuccessIso:null, feedError:"NO DATA" };
 const DEBUG_THEMES: Theme[] = ["clear","partly-cloudy","overcast","rain","heavy-rain","thunderstorm","fog","snow","night","sunrise","sunset"];
 
 function parts(date:Date, zone:string) {
@@ -161,7 +161,7 @@ async function getModelWeather(signal?:AbortSignal):Promise<Weather> {
   const modelWindToken=windSpeedKt===0?"00000KT":`${String(normalizedDirection).padStart(3,"0")}${String(windSpeedKt).padStart(2,"0")}KT`;
   const currentWind=parseStandardWind(modelWindToken,"MODEL",currentIso)??FALLBACK_WIND;
   const solarDays:SolarDay[]=j.daily.time.map((seconds:number,i:number)=>({date:dateKey(new Date(Number(seconds)*1000),CONFIG.timeZone),sunriseLocal:tm(j.daily.sunrise[i]),sunsetLocal:tm(j.daily.sunset[i])}));
-  return {modelObsIso:currentIso,modelHourlyTemperatures:readHourlyTemperatures(j.hourly.time,j.hourly.temperature_2m),temperatureF:Math.round(j.current.temperature_2m),feelsLikeF:Math.round(j.current.apparent_temperature),...mapped,currentWind,humidity:Math.round(j.current.relative_humidity_2m),sunriseLocal:solarDays[0]?.sunriseLocal||"--:--",sunsetLocal:solarDays[0]?.sunsetLocal||"--:--",solarDays,observationTime:currentIso,forecast,operationalWeather:null,currentLightning:{...NO_LIGHTNING},tafHazards:[],wxAlertText:"",wxAlertTone:"none",wxAlertPulse:false,wxAlertFlash:false,wxAlertVisible:false,birdRisk:"UNAVAILABLE",birdBasis:"—",birdUpdated:"—",source:"MODEL",cloudCoverage:coverageFromCondition(mapped.condition),cloudBaseFt:null,visibilitySm:null,phenomena:mapped.phenomena,metarObsIso:null,tafIssueIso:null,tafValidStartIso:null,tafValidEndIso:null,metarFetchStatus:"UNKNOWN",tafFetchStatus:"UNKNOWN",bwcFetchStatus:"UNKNOWN",feedStatus:"DEGRADED",requestStatus:"IDLE",lastRefreshAttemptIso:null,lastRefreshSuccessIso:null,feedError:null};
+  return {modelObsIso:currentIso,modelHourlyTemperatures:readHourlyTemperatures(j.hourly.time,j.hourly.temperature_2m),temperatureF:Math.round(j.current.temperature_2m),feelsLikeF:Math.round(j.current.apparent_temperature),...mapped,currentWind,humidity:modelHumidity(j.current.relative_humidity_2m,currentIso)?.value??null,sunriseLocal:solarDays[0]?.sunriseLocal||"--:--",sunsetLocal:solarDays[0]?.sunsetLocal||"--:--",solarDays,observationTime:currentIso,forecast,operationalWeather:null,currentLightning:{...NO_LIGHTNING},tafHazards:[],wxAlertText:"",wxAlertTone:"none",wxAlertPulse:false,wxAlertFlash:false,wxAlertVisible:false,birdRisk:"UNAVAILABLE",birdBasis:"—",birdUpdated:"—",source:"MODEL",cloudCoverage:coverageFromCondition(mapped.condition),cloudBaseFt:null,visibilitySm:null,phenomena:mapped.phenomena,metarObsIso:null,tafIssueIso:null,tafValidStartIso:null,tafValidEndIso:null,metarFetchStatus:"UNKNOWN",tafFetchStatus:"UNKNOWN",bwcFetchStatus:"UNKNOWN",feedStatus:"DEGRADED",requestStatus:"IDLE",lastRefreshAttemptIso:null,lastRefreshSuccessIso:null,feedError:null};
 }
 function upstreamStatus(value:string|undefined) { return (value||"UNKNOWN").trim().toUpperCase(); }
 function resolveCurrentLightning(ops:OpsBoardWeather, metarFallback:LightningReport):LightningReport {
@@ -357,6 +357,29 @@ function zStamp(value:string) {
   return value !== "—" ? value : "—";
 }
 function aviationStamp(value:string|null) { const time=value?Date.parse(value):NaN; if(!Number.isFinite(time)) return "—"; const d=new Date(time); return `${String(d.getUTCDate()).padStart(2,"0")}${String(d.getUTCHours()).padStart(2,"0")}${String(d.getUTCMinutes()).padStart(2,"0")}Z`; }
+
+// Out of flow, hidden by default. Never reserve space or shrink the weather data.
+function DewComfort({text}:{text:string}) {
+  const ref=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const label=ref.current, cell=label?.parentElement;
+    const value=cell?.querySelector("strong"), card=cell?.closest(".weather-card");
+    if(!label||!value||!cell||!card||typeof ResizeObserver==="undefined") return;
+    const fit=()=>{
+      const slot=cell.getBoundingClientRect(), reading=value.getBoundingClientRect();
+      label.style.top=(reading.bottom-slot.top)+"px";
+      const box=label.getBoundingClientRect(), panel=card.getBoundingClientRect();
+      label.toggleAttribute("data-fits",box.width>0 && box.height>0 &&
+        box.width+2<=slot.width && label.scrollWidth<=label.clientWidth && box.bottom<=panel.bottom-1.9 &&
+        box.left>=panel.left+1 && box.right<=panel.right-1);
+    };
+    const observer=new ResizeObserver(fit);
+    for(const element of [label,value,cell,card]) observer.observe(element);
+    fit();
+    return ()=>observer.disconnect();
+  },[text]);
+  return <small className="dew-comfort" ref={ref}>{text}</small>;
+}
 
 export default function Home() {
   const [weather,setWeather]=useState<Weather>(FALLBACK); const weatherRef=useRef<Weather>(FALLBACK); const [debug,setDebug]=useState<Theme|null>(null); const [debugPhase,setDebugPhase]=useState<"day"|"night"|"sunrise"|"sunset"|null>(null); const [debugBird,setDebugBird]=useState<"LOW"|"MODERATE"|"SEVERE"|null>(null); const [debugMoon,setDebugMoon]=useState<string|null>(null);
@@ -569,7 +592,8 @@ export default function Home() {
   const currentSquallLabel=squallWeatherCodes&&currentPresentation.label.match(/\bSQUALLS?\b/i)?.[0];
   const secondarySquallLabel=squallWeatherCodes&&!currentSquallLabel&&currentPresentation.secondaryLabel?.match(/\bSQUALLS?\b/i)?.[0];
   const retainedTemperature=!currentPresentation.simulated&&clock.source!=="PREVIEW"?validateReportedTemperature(weather.lastReportedTemperature,now.getTime()):null;
-  const currentReadings=resolveCurrentWeatherReadings(weather,now.getTime(),currentPresentation.simulated||clock.source==="PREVIEW");
+  const currentReadings=resolveCurrentWeatherReadings(weather,now.getTime(),currentPresentation.simulated||clock.source==="PREVIEW",observedWind);
+  const humidity=currentReadings.humidity??(modelMetricsAvailable?modelHumidity(weather.humidity,weather.modelObsIso):null);
   const lightning=currentLightningPresentation({preview:debugLightning,simulated:currentPresentation.simulated,phenomena:effPhenomena,live:weather.currentLightning});
   const visualLightning=lightningForAnimation(lightning,weather.metarObsIso,now.getTime());
   const lightningPoint=lightningPlacement(lightning),flashTest=debugLightning==="flash-test";
@@ -866,9 +890,9 @@ export default function Home() {
               {rvr.map(r=><span key={r.runway} className="clock-rvr-reading" title={r.source+" "+new Date(r.time).toISOString().slice(11,16)+"z · "+r.range}>{rvr.length>1?r.runway+" · ":""}{compactRvrRange(r.range)}</span>)}
             </div>}
             <div className="current-weather-stats" data-dew-point={!!currentReadings.dewPoint||undefined}>
-              <div><span>FEELS LIKE</span><strong>{!modelMetricsAvailable ? "—" : weather.feelsLikeF}°F</strong></div>
-              <div><span>HUMIDITY</span><strong>{!modelMetricsAvailable ? "—" : weather.humidity}%</strong></div>
-              {currentReadings.dewPoint&&<div className="current-dew-point"><span>DEW PT</span><strong title={currentReadings.dewPoint.title}>{currentReadings.dewPoint.display}</strong></div>}
+              <div><span>FEELS LIKE</span><strong title={currentReadings.feelsLike?.title}>{currentReadings.feelsLike?.display??"—"}°F</strong></div>
+              <div><span>HUMIDITY</span><strong title={humidity?.title} aria-label={humidity?`${humidity.display}% · ${humidity.title}`:undefined}>{humidity?.display??"—"}%</strong></div>
+              {currentReadings.dewPoint&&<div className="current-dew-point"><span>DEW PT</span><strong title={currentReadings.dewPoint.title}>{currentReadings.dewPoint.display}</strong>{currentReadings.comfort&&<DewComfort text={currentReadings.comfort}/>}</div>}
               <div className="current-ceiling"><span>CEILING</span><strong title={currentReadings.ceiling?.title??reportedCeiling?.title}>{readout(displayedReport ? reportedCeiling?.display??"UNAVAILABLE" : currentPresentation.condition === "neutral" || (!currentPresentation.simulated && (!sceneWeather.operationalWeather || sceneWeather.operationalWeather.skyCondition === "unavailable")) ? "UNAVAILABLE" : effCoverage && ["BKN","OVC","VV"].includes(effCoverage) ? effBase !== null ? `${effCoverage} ${effBase.toLocaleString()} FT` : "UNAVAILABLE" : "UNL",ceilingRestriction)}<CurrentWeatherTrend metric="ceiling" comparison={currentTrends.ceiling} available={!!reportedCeiling} /></strong></div>
             </div>
             {currentAlertSegments.map((alert,index)=>(

@@ -551,8 +551,13 @@ test("model provenance survives independent model failure and is absent before f
   assert.equal(mergeWeather(weather({modelObsIso:null}),result).modelObsIso,null);
   const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
   assert.match(page,/modelMetricsAvailable=!!weather.modelObsIso/);
-  assert.match(page,/!modelMetricsAvailable \? "—" : weather.feelsLikeF/);
-  assert.match(page,/!modelMetricsAvailable \? "—" : weather.humidity/);
+  assert.match(page,/currentReadings\.feelsLike\?\.display/);
+  assert.doesNotMatch(page,/weather\.feelsLikeF/);
+  assert.match(page,/currentReadings\.humidity\?\?\(modelMetricsAvailable\?modelHumidity\(weather.humidity,weather.modelObsIso\):null\)/);
+  assert.match(page,/humidity:modelHumidity\(j.current.relative_humidity_2m,currentIso\)\?\.value\?\?null/);
+  const raw=serializeWeatherCache(weather({humidity:null,solarDays:[]}),"2026-07-20T06:02:00Z");
+  assert.equal(JSON.parse(raw).weather.humidity,null);
+  assert.equal(restoreWeatherCache(raw,new Date("2026-07-20T06:02:00Z")).humidity,null);
 });
 
 test("forecast wind is re-established by fresh TAF only, never restored or retained on failure",()=>{

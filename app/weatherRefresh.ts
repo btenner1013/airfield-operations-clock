@@ -245,7 +245,8 @@ export function canCacheWeather(weather:Weather):boolean {
 function isWeather(value:unknown):value is Weather {
   if(!value||typeof value!=="object") return false;
   const w=value as Partial<Weather>;
-  const finite=[w.temperatureF,w.feelsLikeF,w.humidity].every(v=>typeof v==="number"&&Number.isFinite(v));
+  const finite=[w.temperatureF,w.feelsLikeF].every(v=>typeof v==="number"&&Number.isFinite(v))&&
+    (w.humidity===null||typeof w.humidity==="number"&&Number.isFinite(w.humidity));
   const nullableNumber=(v:unknown)=>v===null||typeof v==="number"&&Number.isFinite(v), nullableDate=(v:unknown)=>v===null||validDate(typeof v==="string"?v:null);
   const solar=Array.isArray(w.solarDays)&&w.solarDays.every(d=>!!d&&typeof d.date==="string"&&typeof d.sunriseLocal==="string"&&typeof d.sunsetLocal==="string");
   const operational=(v:unknown)=>v===null||!!v&&typeof v==="object"&&typeof (v as {category?:unknown}).category==="string"&&typeof (v as {condition?:unknown}).condition==="string";

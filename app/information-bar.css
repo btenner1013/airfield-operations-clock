@@ -161,3 +161,21 @@
 .current-wx-trend[data-tone="steady"] { color: #ffd07a; }
 .current-wx-trend[data-tone="neutral"] { color: #c5d7e3; }
 .current-temperature .current-wx-trend { font-size: .5em; vertical-align: .1em; margin-left: .16em; }
+
+/* A read-only fit check allows the optional text into existing empty space. */
+.current-weather-stats .current-dew-point { position: relative; }
+.current-dew-point .dew-comfort {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 100%;
+  overflow-x: clip;
+  white-space: nowrap;
+  color: #82dff1;
+  font: 700 clamp(10px, 2.6cqw, 14px)/.9 Consolas, monospace;
+  letter-spacing: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.current-dew-point .dew-comfort[data-fits] { visibility: visible; }

@@ -47,7 +47,7 @@ export type Weather = {
   condition:Theme;
   description:string;
   currentWind:CurrentWindRecord;
-  humidity:number;
+  humidity:number|null;
   sunriseLocal:string;
   sunsetLocal:string;
   solarDays:SolarDay[];
